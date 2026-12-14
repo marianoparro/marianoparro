@@ -58,6 +58,11 @@
   <main>
     <!-- ============ Overview ============ -->
     <div class="view" data-view="overview">
+      <!-- Month vs year-to-date for the headline card and the flow below it -->
+      <div class="period-toggle" id="period" role="group" aria-label="Period">
+        <button type="button" data-period="month" aria-pressed="true">Month</button>
+        <button type="button" data-period="ytd" aria-pressed="false">Year to date</button>
+      </div>
       <!-- Headline: saved this month + the flow that produced it -->
       <section class="hero" id="hero" aria-live="polite"></section>
 
@@ -65,7 +70,7 @@
       <section class="card" id="flow" hidden>
         <div class="card-head">
           <h2>Where the money goes</h2>
-          <p class="muted">Tap fixed costs for each item · per year = month × 12, except one-offs</p>
+          <p class="muted" id="flow-note"></p>
         </div>
         <div id="flow-body"></div>
       </section>
@@ -121,6 +126,12 @@
           <h2>Transactions</h2>
           <div class="filters">
             <select id="cat-filter" aria-label="Filter by category"></select>
+            <select id="tx-sort" aria-label="Sort">
+              <option value="date-desc">Newest first</option>
+              <option value="amount-desc">Largest first</option>
+              <option value="amount-asc">Smallest first</option>
+              <option value="date-asc">Oldest first</option>
+            </select>
             <input id="search" type="search" placeholder="Search" aria-label="Search">
           </div>
         </div>
@@ -128,7 +139,7 @@
         <div class="table-wrap">
           <table id="tx-table">
             <thead>
-              <tr><th>Date</th><th>Description</th><th class="num">Amount</th><th>Category</th></tr>
+              <tr><th><button type="button" class="sort-btn" data-sort="date">Date</button></th><th>Description</th><th class="num"><button type="button" class="sort-btn" data-sort="amount">Amount</button></th><th>Category</th></tr>
             </thead>
             <tbody></tbody>
           </table>

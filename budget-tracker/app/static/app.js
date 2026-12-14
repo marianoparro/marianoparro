@@ -10,6 +10,8 @@ const state = {
   txs: [],          // GET /transactions?month=
   filter: "",       // "" = all, "__uncat", "__oneoff", or a category name
   search: "",
+  sort: "date-desc", // transactions order: date|amount, desc|asc
+  period: "month",   // Overview: "month" or "ytd" (year to date)
   tab: "overview",  // which tab is showing
 };
 
@@ -134,128 +136,149 @@ function showTab(name) {
 }
 
 // ---------- headline card ----------
-// Left: what was saved this month and progress toward the yearly goal.
-// Right: the flow that produced it: income, fixed, variable spend, one-offs.
-// Each monthly number has its yearly equivalent in small text underneath.
+// Two views of the same money flow, switched by the Month / Year-to-date
+// toggle: Income − Fixed − Card spending − Tax set-aside − One-offs = Saved.
+// periodFigures() builds the numbers for either view; the card and "Where the
+// money goes" only draw them.
+
+// Months of the selected year up to the selected month, with data.
+function ytdMonths() {
+  const month = state.summary.month, year = month.slice(0, 4);
+  return state.months.filter((m) => m.month.startsWith(year) && m.month <= month);
+}
+
+function oneoffsYearToDate() {
+  return ytdMonths().reduce((sum, m) => sum + m.oneoff_total, 0);
+}
+
+function periodFigures() {
+  const s = state.summary, c = state.config;
+  const ytd = state.period === "ytd";
+  const months = ytd ? ytdMonths() : [state.months.find((m) => m.month === s.month)];
+  const n = months.length;
+  const sum = (key) => months.reduce((t, m) => t + (m?.[key] ?? 0), 0);
+  const f = {
+    ytd, n,
+    title: ytd ? `${monthName(months[0].month)}–${monthName(s.month)} ${s.month.slice(0, 4)}` : monthName(s.month, "long"),
+    card: ytd ? sum("variable_total") : s.variable_total,
+    cardTarget: s.variable_target * n,
+    oneoffs: ytd ? sum("oneoff_total") : s.oneoff_total,
+    allCard: ytd ? sum("card_total") : s.variable_total + s.oneoff_total,
+    partials: months.map((m) => partialNote(m.month) && `${monthName(m.month)} ${partialNote(m.month)}`).filter(Boolean),
+  };
+  if (c.monthly_net_income != null && c.monthly_fixed_costs != null) {
+    f.income = c.monthly_net_income * n;
+    f.fixed = c.monthly_fixed_costs * n;
+    f.tax = c.monthly_tax_setaside * n;
+    f.saved = f.income - f.fixed - f.card - f.tax - f.oneoffs;
+    f.goal = c.yearly_savings_goal ? (c.yearly_savings_goal / 12) * n : null;
+    // Yearly pace: regular items × 12, minus one-offs actually paid this year
+    // (× 12 would turn one movers bill into twelve).
+    const regular = (f.income - f.fixed - f.card - f.tax) / n;
+    f.perYear = regular * 12 - oneoffsYearToDate();
+  }
+  return f;
+}
+
 function renderTiles() {
-  const s = state.summary;
-  const c = state.config;
-  const hasPlan = c.monthly_net_income != null && c.monthly_fixed_costs != null;
-  const variance = s.variable_target ? ((s.variable_total - s.variable_target) / s.variable_target) * 100 : null;
+  const s = state.summary, c = state.config;
+  const f = periodFigures();
   const uncatCount = state.txs.filter((t) => !t.category).length;
-  const note = partialNote(s.month);
-  const year = s.month.slice(0, 4);
-  const month = monthName(s.month, "long").split(" ")[0];
+  const variance = f.cardTarget ? ((f.card - f.cardTarget) / f.cardTarget) * 100 : null;
+  const per = f.ytd ? "avg / month" : "/ year";
+  const scaled = (v) => money(f.ytd ? v / f.n : v * 12);  // the small line under each number
 
   const stat = (label, value, sub) => `<div class="stat">
       <div class="label">${label}</div>
       <div class="value">${value}</div>
       <div class="sub">${sub}</div>
     </div>`;
+  const notes = f.partials.length ? `<div class="note">${f.ytd ? "Includes partial months: " : "Month "}${f.partials.join(" · ")}</div>` : "";
 
   let main;
-  if (hasPlan) {
-    const saved = savedThisMonth();
-    const perYear = savedPerYear();
-    const goal = c.yearly_savings_goal;
-    const pct = goal ? Math.max(0, Math.min(100, (perYear / goal) * 100)) : 0;
-    const status = goal == null ? "" : perYear >= goal
-      ? `<span class="badge good">✓ on pace</span>`
-      : `<span class="badge ${perYear >= 0 ? "warning" : "critical"}">▼ ${money(goal - perYear)} short</span>`;
+  if (f.saved != null) {
+    let goalHtml = "";
+    if (f.goal) {
+      // Month: compare the yearly pace with the yearly goal.
+      // Year to date: compare what was saved with the goal for those months.
+      const have = f.ytd ? f.saved : f.perYear, want = f.ytd ? f.goal : c.yearly_savings_goal;
+      const pct = Math.max(0, Math.min(100, (have / want) * 100));
+      const status = have >= want
+        ? `<span class="badge good">✓ on track</span>`
+        : `<span class="badge ${have >= 0 ? "warning" : "critical"}">▼ ${money(want - have)} short</span>`;
+      goalHtml = `<div class="goal">
+          <div class="goal-track" role="img" aria-label="${Math.round(pct)}% of goal"><div class="goal-fill" style="width:${pct}%"></div></div>
+          <div class="goal-text"><span>${f.ytd ? `Goal so far ${money(want)}` : `Goal ${money(want)} / year`}</span>${status}</div>
+        </div>`;
+    }
     main = `<div class="hero-main">
-        <div class="label">Saved in ${month}</div>
-        <div class="big">${money(saved)}</div>
-        <div class="yearly">≈ ${money(perYear)} / year at this pace</div>
-        ${goal ? `<div class="goal">
-          <div class="goal-track" role="img" aria-label="${Math.round(pct)}% of yearly goal"><div class="goal-fill" style="width:${pct}%"></div></div>
-          <div class="goal-text"><span>Goal ${money(goal)} / year</span>${status}</div>
-        </div>` : ""}
-        ${note ? `<div class="note">Month ${note}</div>` : ""}
+        <div class="label">Saved · ${f.title}</div>
+        <div class="big">${money(f.saved)}</div>
+        <div class="yearly">${f.ytd ? `${money(f.saved / f.n)} avg / month · ≈ ${money(f.perYear)} for the year at this pace` : `≈ ${money(f.perYear)} / year at this pace`}</div>
+        ${goalHtml}${notes}
       </div>`;
   } else {
     main = `<div class="hero-main">
-        <div class="label">Card spending in ${month}</div>
-        <div class="big">${money(s.variable_total)}</div>
-        <div class="yearly">target ${money(s.variable_target)} · ${badge(variance)}</div>
-        ${note ? `<div class="note">Month ${note}</div>` : ""}
+        <div class="label">Card spending · ${f.title}</div>
+        <div class="big">${money(f.card)}</div>
+        <div class="yearly">target ${money(f.cardTarget)} · ${badge(variance)}</div>
+        ${notes}
       </div>`;
   }
 
   const stats = [];
-  if (hasPlan) {
-    stats.push(stat("Income (net)", money(c.monthly_net_income), `${money(c.monthly_net_income * 12)} / year`));
-    stats.push(stat("Fixed costs", money(c.monthly_fixed_costs),
-      `${money(c.monthly_fixed_costs * 12)} / year` +
-      (c.fixed_costs.length ? ` · <a href="#" id="see-fixed">details</a>` : "")));
-    stats.push(stat("Card spending", money(s.variable_total),
-      `target ${money(s.variable_target)} · ${badge(variance)}` +
-      (uncatCount ? `<br>${money(s.uncategorized_total)} uncategorized · <a href="#" id="fix-uncat">fix</a>` : "")));
-  } else if (uncatCount) {
-    stats.push(stat("Uncategorized", money(s.uncategorized_total),
-      `${uncatCount} transactions · <a href="#" id="fix-uncat">fix</a>`));
+  if (f.saved != null) {
+    stats.push(stat("Income (net)", money(f.income), `${scaled(f.income)} ${per}`));
+    stats.push(stat("Fixed costs", money(f.fixed),
+      `${scaled(f.fixed)} ${per}` + (c.fixed_costs.length ? ` · <a href="#" id="see-fixed">details</a>` : "")));
   }
-  stats.push(stat("One-offs", money(s.oneoff_total),
-    `${money(oneoffsYearToDate())} so far in ${year} · not in averages`));
+  stats.push(stat("Card spending", money(f.card),
+    `target ${money(f.cardTarget)} · ${badge(variance)}` +
+    (!f.ytd && uncatCount ? `<br>${money(s.uncategorized_total)} uncategorized · <a href="#" id="fix-uncat">fix</a>` : "")));
+  stats.push(stat("One-offs", money(f.oneoffs),
+    f.ytd ? `all card spending ${money(f.allCard)}` : `${money(oneoffsYearToDate())} so far in ${s.month.slice(0, 4)} · not in averages`));
 
   $("#hero").innerHTML = main + `<div class="hero-stats">${stats.join("")}</div>`;
   const fix = $("#fix-uncat");
   if (fix) fix.onclick = (e) => { e.preventDefault(); setFilter("__uncat"); showTab("transactions"); };
   const seeFixed = $("#see-fixed");
   if (seeFixed) seeFixed.onclick = (e) => { e.preventDefault(); $("#fixed-details").open = true; $("#flow").scrollIntoView({ behavior: "smooth" }); };
-  renderFlow();
+  document.querySelectorAll("#period button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.period === state.period));
+  renderFlow(f);
 }
 
-// Same math as the plan: income − fixed − card spend − tax set-aside − one-offs.
-function savedThisMonth() {
-  const s = state.summary, c = state.config;
-  return regularLeftOver() - s.oneoff_total;
-}
-
-// What's left after the items that repeat every month.
-function regularLeftOver() {
-  const s = state.summary, c = state.config;
-  return c.monthly_net_income - c.monthly_fixed_costs - s.variable_total - c.monthly_tax_setaside;
-}
-
-// One-offs don't repeat, so multiplying them by 12 would mislead (one movers
-// bill would count as twelve). Use what was actually paid this year so far.
-function oneoffsYearToDate() {
-  const month = state.summary.month, year = month.slice(0, 4);
-  return state.months
-    .filter((m) => m.month.startsWith(year) && m.month <= month)
-    .reduce((sum, m) => sum + m.oneoff_total, 0);
-}
-
-// Yearly pace: regular items × 12, minus the one-offs actually paid this year.
-function savedPerYear() {
-  return regularLeftOver() * 12 - oneoffsYearToDate();
-}
-
-// "Where the money goes": the same flow as the tiles, one line per step, with
-// fixed costs itemized (rent, school, ...) and a per-year column.
-function renderFlow() {
-  const c = state.config, s = state.summary;
+// "Where the money goes": the same flow as the card, one line per step, with
+// fixed costs itemized. Month view: month + per year. Year to date: total +
+// average per month.
+function renderFlow(f) {
+  const c = state.config;
   const card = $("#flow");
-  if (c.monthly_net_income == null || c.monthly_fixed_costs == null) { card.hidden = true; return; }
+  if (f.saved == null) { card.hidden = true; return; }
   card.hidden = false;
+  const second = (v) => (f.ytd ? v / f.n : v * 12);
   // Deductions are shown as positive amounts; the "−" is in the label.
-  const row = (label, month, year, cls = "") =>
-    `<div class="flow-row ${cls}"><span>${label}</span><span class="num">${money(month)}</span><span class="num yr">${money(year)}</span></div>`;
+  const row = (label, a, b, cls = "") =>
+    `<div class="flow-row ${cls}"><span>${label}</span><span class="num">${money(a)}</span><span class="num yr">${money(b)}</span></div>`;
   const wasOpen = $("#fixed-details")?.open;
   const fixedItems = c.fixed_costs.map((i) =>
-    `<div class="flow-row item"><span>${esc(i.name)}</span><span class="num">${money(i.amount)}</span><span class="num yr">${money(i.amount * 12)}</span></div>`).join("");
-  const fixedRow = row("− Fixed costs", c.monthly_fixed_costs, c.monthly_fixed_costs * 12);
+    `<div class="flow-row item"><span>${esc(i.name)}</span><span class="num">${money(i.amount * (f.ytd ? f.n : 1))}</span><span class="num yr">${money(i.amount * (f.ytd ? 1 : 12))}</span></div>`).join("");
+  const fixedRow = row("− Fixed costs", f.fixed, second(f.fixed));
+  const year = state.summary.month.slice(0, 4);
+  $("#flow-note").textContent = f.ytd
+    ? `Tap fixed costs for each item · ${f.n} month${f.n === 1 ? "" : "s"} with data, income and fixed costs counted per month`
+    : "Tap fixed costs for each item · per year = month × 12, except one-offs";
   $("#flow-body").innerHTML = `
-    <div class="flow-row head"><span></span><span class="num">${monthName(s.month)}</span><span class="num yr">Per year</span></div>
-    ${row("Income (net)", c.monthly_net_income, c.monthly_net_income * 12, "strong")}
+    <div class="flow-row head"><span></span><span class="num">${f.ytd ? f.title : monthName(state.summary.month)}</span><span class="num yr">${f.ytd ? "Avg / month" : "Per year"}</span></div>
+    ${row("Income (net)", f.income, second(f.income), "strong")}
     ${c.fixed_costs.length
       ? `<details id="fixed-details" ${wasOpen ? "open" : ""}><summary>${fixedRow}</summary>${fixedItems}</details>`
       : fixedRow}
-    ${row("− Card spending (excl. one-offs)", s.variable_total, s.variable_total * 12)}
-    ${row("− Tax set-aside", c.monthly_tax_setaside, c.monthly_tax_setaside * 12)}
-    ${row(`− One-offs <span class="hint">year = paid so far in ${s.month.slice(0, 4)}</span>`, s.oneoff_total, oneoffsYearToDate())}
-    ${row("= Saved", savedThisMonth(), savedPerYear(), "total")}
-    ${c.yearly_savings_goal ? row("Goal", c.yearly_savings_goal / 12, c.yearly_savings_goal, "goal") : ""}`;
+    ${row("− Card spending (excl. one-offs)", f.card, second(f.card))}
+    ${row("− Tax set-aside", f.tax, second(f.tax))}
+    ${f.ytd ? row("− One-offs", f.oneoffs, f.oneoffs / f.n)
+            : row(`− One-offs <span class="hint">year = paid so far in ${year}</span>`, f.oneoffs, oneoffsYearToDate())}
+    ${row("= Saved", f.saved, f.ytd ? f.saved / f.n : f.perYear, "total")}
+    ${f.goal ? row("Goal", f.goal, f.ytd ? f.goal / f.n : c.yearly_savings_goal, "goal") : ""}`;
 }
 
 // ---------- charts (hand-built SVG) ----------
@@ -426,7 +449,18 @@ function visibleTxs() {
 }
 
 function renderTransactions() {
-  const rows = visibleTxs().slice().sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount);
+  const [key, dir] = state.sort.split("-");
+  const sign = dir === "asc" ? 1 : -1;
+  const rows = visibleTxs().slice().sort((a, b) =>
+    key === "amount"
+      ? sign * (a.amount - b.amount) || b.date.localeCompare(a.date)
+      : sign * a.date.localeCompare(b.date) || b.amount - a.amount);
+  $("#tx-sort").value = state.sort;
+  document.querySelectorAll(".sort-btn").forEach((btn) => {
+    const active = btn.dataset.sort === key;
+    btn.classList.toggle("active", active);
+    btn.dataset.arrow = active ? (dir === "asc" ? " ▲" : " ▼") : "";
+  });
   const options = (current) =>
     `<option value="" ${!current ? "selected" : ""}>— Uncategorized —</option>` +
     state.config.categories.map((c) => `<option value="${esc(c)}" ${c === current ? "selected" : ""}>${esc(catLabel(c))}</option>`).join("");
@@ -604,6 +638,17 @@ document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("cli
 $("#month-select").addEventListener("change", (e) => selectMonth(e.target.value));
 $("#cat-filter").addEventListener("change", (e) => setFilter(e.target.value));
 $("#search").addEventListener("input", (e) => { state.search = e.target.value; renderTransactions(); });
+document.querySelectorAll("#period button").forEach((b) => b.addEventListener("click", () => {
+  state.period = b.dataset.period;
+  renderTiles();
+}));
+$("#tx-sort").addEventListener("change", (e) => { state.sort = e.target.value; renderTransactions(); });
+// Clicking a column header sorts by it; clicking again flips the order.
+document.querySelectorAll(".sort-btn").forEach((btn) => btn.addEventListener("click", () => {
+  const [key, dir] = state.sort.split("-");
+  state.sort = `${btn.dataset.sort}-${key === btn.dataset.sort && dir === "desc" ? "asc" : "desc"}`;
+  renderTransactions();
+}));
 
 const drop = $("#dropzone");
 $("#file-input").addEventListener("change", (e) => importFiles(e.target.files));

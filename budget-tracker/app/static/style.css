@@ -141,6 +141,11 @@ main { max-width: 1120px; margin: 0 auto; padding: 24px; }
 @media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { main { padding: 14px; } .card { padding: 16px; } .view { gap: 14px; } }
 
+/* Month / Year to date switch above the headline card */
+.period-toggle { display: inline-flex; justify-self: start; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: -8px; }
+.period-toggle button { border: 0; background: transparent; color: var(--text-2); font-weight: 500; padding: 6px 14px; border-radius: 9px; }
+.period-toggle button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
+
 /* ---------- Hero: the headline card ---------- */
 .hero {
   display: grid; grid-template-columns: 1.1fr 2fr; gap: 28px;
@@ -238,6 +243,9 @@ details[open] > summary .flow-row > span:first-child::after { content: " ▾"; }
 
 /* ---------- Transactions ---------- */
 .filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.sort-btn { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+.sort-btn:hover, .sort-btn.active { color: var(--text); }
+.sort-btn::after { content: attr(data-arrow); }
 .hint-line { margin: -6px 0 10px; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
