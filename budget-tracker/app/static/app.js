@@ -99,6 +99,7 @@ async function selectMonth(month) {
 }
 
 async function refreshAll() {
+  state.refunds = null;
   state.months = await api("/months");
   const known = state.months.map((m) => m.month);
   await selectMonth(known.includes(state.month) ? state.month : known[known.length - 1]);
@@ -433,6 +434,7 @@ function renderFilterOptions() {
   const cats = state.config.categories;
   $("#cat-filter").innerHTML =
     `<option value="">All categories</option><option value="__uncat">Uncategorized</option><option value="__oneoff">One-offs</option>` +
+    `<option value="__refunds">Refunds &amp; returns (all months)</option>` +
     cats.map((c) => `<option value="${esc(c)}">${esc(catLabel(c))}</option>`).join("");
   $("#cat-filter").value = state.filter;
 }
@@ -440,6 +442,9 @@ function renderFilterOptions() {
 function visibleTxs() {
   const q = state.search.trim().toLowerCase();
   return state.txs.filter((t) => {
+    // A charge refunded in full (and its refund) nets to zero: listed only
+    // under "Refunds & returns".
+    if (t.refund_pair_id != null) return false;
     if (state.filter === "__uncat" && t.category) return false;
     if (state.filter === "__oneoff" && !t.is_oneoff) return false;
     // A category filter shows what counts toward that category's bar.
@@ -449,6 +454,7 @@ function visibleTxs() {
 }
 
 function renderTransactions() {
+  if (state.filter === "__refunds") return renderRefunds();
   const [key, dir] = state.sort.split("-");
   const sign = dir === "asc" ? 1 : -1;
   const rows = visibleTxs().slice().sort((a, b) =>
@@ -476,11 +482,54 @@ function renderTransactions() {
   }).join("");
 
   const total = rows.reduce((sum, t) => sum + t.amount, 0);
-  $("#tx-count").textContent = `${rows.length} transaction${rows.length === 1 ? "" : "s"} · ${usd2.format(total)}`;
+  const netted = state.txs.filter((t) => t.refund_pair_id != null && t.amount > 0).length;
+  $("#tx-count").innerHTML = `${rows.length} transaction${rows.length === 1 ? "" : "s"} · ${usd2.format(total)}` +
+    (netted ? ` · ${netted} charge${netted === 1 ? "" : "s"} refunded in full, not shown · <a href="#" id="see-refunds">see refunds</a>` : "");
+  const seeRefunds = $("#see-refunds");
+  if (seeRefunds) seeRefunds.onclick = (e) => { e.preventDefault(); setFilter("__refunds"); };
 
   $("#tx-table tbody").querySelectorAll("select").forEach((sel) => {
     sel.addEventListener("change", () => openRuleForm(sel));
   });
+}
+
+// "Refunds & returns": every refund or credit from all months, each next to
+// the charge it cancels. Full refunds are netted out of every total; partial
+// or unmatched credits stay and lower their month.
+async function renderRefunds() {
+  if (!state.refunds) {
+    $("#tx-table tbody").innerHTML = `<tr><td colspan="4" class="muted">Loading…</td></tr>`;
+    state.refunds = await api("/refunds");
+  }
+  const [key, dir] = state.sort.split("-");
+  const sign = dir === "asc" ? 1 : -1;
+  const q = state.search.trim().toLowerCase();
+  const rows = state.refunds
+    .filter((r) => !q || r.description.toLowerCase().includes(q))
+    .sort((a, b) => key === "amount"
+      ? sign * (Math.abs(a.amount) - Math.abs(b.amount))
+      : sign * a.date.localeCompare(b.date));
+  $("#tx-table tbody").innerHTML = rows.map((r) => {
+    const diff = r.matched ? r.charge_amount + r.amount : 0;  // > 0: refund was smaller
+    const detail = r.matched
+      ? `Refund of the ${shortDate(r.charge_date)} charge of ${usd2.format(r.charge_amount)}` +
+        (Math.abs(diff) >= 0.01 ? ` (${usd2.format(Math.abs(diff))} ${diff > 0 ? "less" : "more"}, exchange rate)` : "")
+      : /TRAVEL CREDIT/i.test(r.description)
+        ? "Card travel credit: lowers your Travel spending"
+        : "Partial refund or credit: no single matching charge";
+    const status = r.matched
+      ? `<span class="badge good">✓ Netted out</span>`
+      : `<span class="badge warning">Counted as a credit</span>`;
+    return `<tr class="refund">
+        <td class="date">${shortDate(r.date)}</td>
+        <td>${esc(r.description)}<span class="flag">${esc(detail)}</span></td>
+        <td class="num">−${usd2.format(Math.abs(r.amount))}</td>
+        <td>${status}</td>
+      </tr>`;
+  }).join("") || `<tr><td colspan="4" class="muted">No refunds yet.</td></tr>`;
+  const matched = rows.filter((r) => r.matched);
+  $("#tx-count").textContent = `${rows.length} refunds & credits · ${matched.length} full refunds netted out ` +
+    `(${usd2.format(matched.reduce((t, r) => t - r.amount, 0))}) · all months`;
 }
 
 // Changing a category doesn't edit one row: it creates a merchant rule, so the

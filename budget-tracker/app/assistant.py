@@ -44,7 +44,7 @@ class AssistantUnavailable(Exception):
 
 def _variable_filter(alias: str = "") -> str:
     p = f"{alias}." if alias else ""
-    return f"{p}is_oneoff = 0"
+    return f"{p}is_oneoff = 0 AND {p}refund_pair_id IS NULL"
 
 
 def monthly_table(conn) -> list[dict]:
@@ -58,7 +58,7 @@ def monthly_table(conn) -> list[dict]:
     for r in conn.execute(
         """SELECT month, ROUND(SUM(CASE WHEN is_oneoff = 1 THEN amount ELSE 0 END), 2) AS oneoffs,
                   MIN(date) AS first_date, MAX(date) AS last_date
-           FROM transactions GROUP BY month"""
+           FROM transactions WHERE refund_pair_id IS NULL GROUP BY month"""
     ):
         m = months.setdefault(r["month"], {"categories": {}})
         m.update(oneoffs=r["oneoffs"], first_date=r["first_date"], last_date=r["last_date"])
@@ -188,7 +188,8 @@ def _category_clause(category: str | None, params: list) -> str:
 def tool_query_transactions(conn, args: dict) -> dict:
     start, end = _month_range(args)
     params: list = [start, end]
-    where = "month BETWEEN ? AND ?" + _category_clause(args.get("category"), params)
+    # Charges that were fully refunded (and their refunds) are left out.
+    where = "month BETWEEN ? AND ? AND refund_pair_id IS NULL" + _category_clause(args.get("category"), params)
     if args.get("search"):
         where += " AND UPPER(description) LIKE ?"
         params.append(f"%{args['search'].upper()}%")
@@ -228,6 +229,7 @@ def tool_top_merchants(conn, args: dict) -> dict:
     params: list = [start, end]
     category = args.get("category")
     where = "month BETWEEN ? AND ?" + _category_clause(category, params)
+    where += " AND refund_pair_id IS NULL"
     if category != ONEOFF:
         where += " AND " + _variable_filter()
     limit = max(1, min(int(args.get("limit") or 15), 50))

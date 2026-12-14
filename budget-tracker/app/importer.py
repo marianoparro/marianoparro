@@ -75,6 +75,57 @@ def recategorize(conn) -> int:
     return len(updates)
 
 
+# A refund cancels a charge when it comes from the same merchant, is within
+# 1.5% of the amount (Amazon refunds in pesos at a later exchange rate, so
+# $509.90 comes back as $508.73), and arrives within 120 days after it.
+REFUND_TOLERANCE = 0.015
+REFUND_WINDOW_DAYS = 120
+
+
+def _merchant_key(merchant: str | None) -> str:
+    # First letters of the merchant: "ANNUAL MEMBERSHIP FEE" and "ANNUAL FEE
+    # REFUND" are the same merchant, as are "AMAZON.COM" and "AMAZON MKTPL".
+    return re.sub(r"[^A-Z]", "", (merchant or "").upper())[:5]
+
+
+def match_refunds(conn) -> int:
+    """Pair each full refund with the charge it reverses (refund_pair_id).
+
+    Marked pairs drop out of every total and are hidden in the list, so a
+    returned order shows as if it never happened — and it nets out in the
+    month of the purchase even when the refund lands in a later month.
+    Partial refunds stay as negative rows and still reduce that month.
+    Recomputed from scratch each time, so it is safe to run repeatedly.
+    """
+    rows = conn.execute(
+        "SELECT id, date, merchant_normalized, amount, card_last4 FROM transactions ORDER BY date, id"
+    ).fetchall()
+    charges: dict = {}
+    for r in rows:
+        if r["amount"] > 0:
+            charges.setdefault((_merchant_key(r["merchant_normalized"]), r["card_last4"]), []).append(r)
+    used, pairs = set(), []
+    for refund in (r for r in rows if r["amount"] < 0):
+        refund_day = datetime.fromisoformat(refund["date"]).date()
+        best = None
+        for charge in charges.get((_merchant_key(refund["merchant_normalized"]), refund["card_last4"]), []):
+            if charge["id"] in used:
+                continue
+            gap = (refund_day - datetime.fromisoformat(charge["date"]).date()).days
+            close = abs(charge["amount"] + refund["amount"]) <= max(0.01, REFUND_TOLERANCE * charge["amount"])
+            if close and 0 <= gap <= REFUND_WINDOW_DAYS and (best is None or charge["date"] > best["date"]):
+                best = charge  # the latest matching charge before the refund
+        if best is not None:
+            used.add(best["id"])
+            pairs.append((best["id"], refund["id"]))
+    conn.execute("UPDATE transactions SET refund_pair_id = NULL WHERE refund_pair_id IS NOT NULL")
+    conn.executemany(
+        "UPDATE transactions SET refund_pair_id = ? WHERE id = ?",
+        [(other, me) for charge, refund in pairs for me, other in ((charge, refund), (refund, charge))],
+    )
+    return len(pairs)
+
+
 def save_rule(conn, pattern: str, category: str) -> dict:
     """Store a user's merchant -> category rule and re-apply the map.
 

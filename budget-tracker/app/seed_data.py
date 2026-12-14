@@ -35,6 +35,12 @@ MERCHANT_MAP = {
         "BOSTON BAKERY", "JOE VENTURES", "LU PARTNERS", "TST*", "MAMAN",
         "CHICK-FIL", "MCDONALD", "MC DONALD", "BURGER", "STARBUCKS", "DOORDASH",
         "UBER EATS",
+        # CDMX restaurants, cafes, bakeries (Dec 2026 review)
+        "^REST", "RESTAURANTE", "TACOS", "HELADOS", "ESPERANZA", "CAFEBRERIA",
+        "MAISON KAYSER", "HOTARU", "MITE MAKI", "IWASHI", "RINCON DE TEMPORADA",
+        "MANAW", "KINGPING", "COLIMA CONSTELA", "PARQUE FELIX", "TABERNA",
+        "WUZIPAY*MAXIMUS", "IVOIRE", "FRATELLI", "SLIDERS", "AZUL CONDESA",
+        "NO BAD COFFEE",
     ],
     "Shopping": [
         "AMAZON", "AMZN", "WALMART.COM", "TEMU", "NORDSTROM",
@@ -44,10 +50,14 @@ MERCHANT_MAP = {
         # Rare but recurring, so they count in averages (not one-offs):
         "I RUN & COMPANY",  # running shoes, ~1x/year
         "MONICA VINADER",  # gifts, ~2x/year
+        "BAMBINO",  # kids' clothes
+        "LIVERPOOL", "ADIDAS", "SEPHORA", "GANDHI", "CASA PALACIO",
     ],
     "Travel": [
         "AMERICAN AI", "LATAM AIRLIN", "TACAINTL", "UNITED AIR", "MARRIOTT",
         "FOUR SEASONS", "FOUR POINTS", "SHERATON", "AIRBNB",
+        "AEROMEXICO",
+        "TRAVEL CREDIT",  # the card's $300/yr credit: lowers Travel spending
     ],
     "Transport": [
         "UBER *TRIP", "DLO*UBER RIDES", "UBR FLEX", "DLO*UBER RIDE", "LYFT",
@@ -65,6 +75,7 @@ MERCHANT_MAP = {
         # Lima / Bogota supermarkets
         "CARULLA", "WONG", "VIVANDA", "PVEA", "JUMBO", "TIENDAS D1",
         "SUPERMERCADO", "LA MARGARITA", "ZOCO FRESH",
+        "COSTCO", "WAL MART",
     ],
     "Health & Wellness": [
         "UHEALTH", "MSMC", "NICKLAUS", "QUEST DIAG", "CVS", "WALGREEN",
@@ -72,14 +83,20 @@ MERCHANT_MAP = {
         "AMAMANTANDO", "SMARTFIT", "CONEKTA*SICLO", "ZTL*SICLO",
         "ACUATIC",  # Mateo's swim lessons
         "SICLO", "UNIVERSITY OF MIAMI",
+        "AMERICAN ACADEMY OF PEDI",  # for the babies
+        "BEN330913", "BENAVIDES",  # Farmacias Benavides
+        "TOTAL PASS",  # gym pass
     ],
     "Entertainment": [
         "CINEPOLIS", "ZOO DE CHAP", "PINECREST", "FROST SCIENCE",
+        "TICKETMASTER",
         "KIDS EMPIRE", "JUNGLE ISLAND",
     ],
     "Bills & Utilities": [
         "SPOTIFY", "NETFLIX", "APPLE.COM/BILL", "ANTHROPIC", "CLAUDE",
         "PRIME VIDEO", "AMZN DIGITAL",
+        "TELCEL",
+        "ANNUAL MEMBERSHIP FEE", "ANNUAL FEE REFUND",  # card fee (refunded in 2026)
     ],
     "Personal": [
         "BARBA NEGRA", "THE BAR BARBER", "NAILS", "SALON", "HARMONY SALON",
@@ -94,6 +111,7 @@ MERCHANT_MAP = {
         "USCUSTOMS",
         "TARGET",  # one-time clothes shopping, not ongoing
         "PALACIO HIERRO", "APRENDE PEQUE",
+        "ZOLA",  # one-time gift to a friend
     ],
     FIXED: [
         "AUNA",  # parents' insurance + Maura care

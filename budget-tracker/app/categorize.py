@@ -41,6 +41,14 @@ def _squash(s: str) -> str:
     return re.sub(r"\s*\*\s*", "*", clean(s))
 
 
+def _pattern_matches(pattern: str, haystack: str) -> bool:
+    # "^REST" means "starts with the word REST" (REST IWASHI, REST AZUL ...),
+    # without catching FOREST or RESTORATION inside other names.
+    if pattern.startswith("^"):
+        return re.match(re.escape(_squash(pattern[1:])) + r"\b", haystack) is not None
+    return _squash(pattern) in haystack
+
+
 @dataclass
 class Match:
     category: str | None
@@ -51,7 +59,7 @@ class Match:
 def categorize(description: str, amount: float, merchant_map: dict[str, str]) -> Match:
     """merchant_map is {PATTERN: category}, loaded from the merchant_map table."""
     haystack = _squash(description)
-    hits = [p for p in merchant_map if _squash(p) in haystack]
+    hits = [p for p in merchant_map if _pattern_matches(p, haystack)]
     if not hits:
         return Match(None, False, False)
 

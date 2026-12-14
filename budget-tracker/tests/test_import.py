@@ -210,3 +210,54 @@ def test_page_links_versioned_assets(client):
     r = client.get("/")
     assert r.headers["cache-control"] == "no-cache"
     assert "/static/app.js?v=" in r.text and "/static/style.css?v=" in r.text
+
+
+REFUNDS = """Transaction Date,Post Date,Description,Category,Type,Amount,Memo
+11/13/2026,11/15/2026,Amazon.com  Inc. AMZN,Shopping,Sale,-509.90,
+11/13/2026,11/15/2026,Amazon.com  Inc. AMZN,Shopping,Return,508.73,
+11/13/2026,11/15/2026,Amazon.com  Inc. AMZN,Shopping,Sale,-97.49,
+11/13/2026,11/15/2026,Amazon.com  Inc. AMZN,Shopping,Sale,-97.49,
+11/13/2026,11/20/2026,Amazon.com  Inc. AMZN,Shopping,Return,96.88,
+11/13/2026,11/15/2026,Amazon.com  Inc. AMZN,Shopping,Sale,-288.58,
+11/13/2026,11/15/2026,Amazon.com  Inc. AMZN,Shopping,Sale,-288.58,
+11/20/2026,11/21/2026,LIVERPOOL TOREO,Shopping,Sale,-100.00,
+11/22/2026,11/23/2026,LIVERPOOL TOREO,Shopping,Return,40.00,
+10/30/2026,11/01/2026,ZARA ANTARA,Shopping,Sale,-120.00,
+11/02/2026,11/03/2026,ZARA ANTARA,Shopping,Return,120.00,
+"""
+
+
+def test_full_refunds_net_out_partial_ones_count(client):
+    assert upload(client, REFUNDS)["refunds_matched"] == 3
+    # November Shopping: 97.49 + 288.58 x2 + 100 - 40 (partial refund stays)
+    nov = {c["category"]: c for c in client.get("/summary/2026-11").json()["categories"]}
+    assert nov["Shopping"]["actual"] == round(97.49 + 2 * 288.58 + 100 - 40, 2)
+    # Zara returned in November: October's purchase disappears too
+    assert "2026-10" not in [m["month"] for m in client.get("/months").json()]
+    refunds = client.get("/refunds").json()
+    assert sorted((r["amount"], r["matched"]) for r in refunds) == [
+        (-508.73, True), (-120.0, True), (-96.88, True), (-40.0, False)]
+    big = next(r for r in refunds if r["amount"] == -508.73)
+    assert big["charge_amount"] == 509.90 and big["charge_date"] == "2026-11-13"
+    # the list still has every row, with the pair link for the screen
+    txs = client.get("/transactions?month=2026-11").json()
+    assert sum(1 for t in txs if t["refund_pair_id"]) == 5  # 2 Amazon pairs + Zara refund
+    # importing again changes nothing
+    assert upload(client, REFUNDS)["imported"] == 0
+    assert len(client.get("/refunds").json()) == 4
+
+
+def test_new_category_rules(client):
+    text = """Transaction Date,Post Date,Description,Category,Type,Amount,Memo
+11/04/2026,11/05/2026,CLIP MX*BAMBINO IPM PO,Shopping,Sale,-839.24,
+10/09/2026,10/10/2026,ZOLA.COM*REGISTRY,Shopping,Sale,-410.00,
+10/26/2026,10/27/2026,AMERICAN ACADEMY OF PEDI,Health,Sale,-352.50,
+10/20/2026,10/21/2026,REST IWASHI,Food & Drink,Sale,-120.00,
+"""
+    upload(client, text)
+    txs = {t["description"]: t for m in ("2026-10", "2026-11")
+           for t in client.get(f"/transactions?month={m}").json()}
+    assert txs["CLIP MX*BAMBINO IPM PO"]["category"] == "Shopping"
+    assert txs["ZOLA.COM*REGISTRY"]["is_oneoff"] is True
+    assert txs["AMERICAN ACADEMY OF PEDI"]["category"] == "Health & Wellness"
+    assert txs["REST IWASHI"]["category"] == "Food & Dining"

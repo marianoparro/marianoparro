@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS transactions (
     is_oneoff           INTEGER NOT NULL DEFAULT 0,
     is_fixed            INTEGER NOT NULL DEFAULT 0,
     month               TEXT NOT NULL,          -- YYYY-MM, for fast monthly queries
-    created_at          TEXT NOT NULL DEFAULT {now}
+    created_at          TEXT NOT NULL DEFAULT {now},
+    refund_pair_id      INTEGER                 -- set on a charge and its full refund: the other one's id
 );
 CREATE INDEX IF NOT EXISTS idx_tx_month ON transactions(month);
 CREATE INDEX IF NOT EXISTS idx_tx_dedup ON transactions(date, description, amount);
@@ -154,8 +155,15 @@ def init_db() -> None:
         if isinstance(conn, PostgresConnection):
             conn.executescript(SCHEMA.format(**POSTGRES_TYPES))
             conn.executescript(POSTGRES_EXTRAS)
+            # Databases created before refunds were netted lack this column.
+            conn.executescript(
+                "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS refund_pair_id INTEGER"
+            )
         else:
             conn.executescript(SCHEMA.format(**SQLITE_TYPES))
+            columns = [r[1] for r in conn.execute("PRAGMA table_info(transactions)")]
+            if "refund_pair_id" not in columns:
+                conn.execute("ALTER TABLE transactions ADD COLUMN refund_pair_id INTEGER")
         seed(conn)
 
 

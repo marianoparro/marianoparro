@@ -15,7 +15,9 @@ from pydantic import BaseModel
 from app import assistant, settings
 from app.auth import require_login
 from app.db import get_conn, init_db
-from app.importer import card_from_filename, import_rows, parse_chase_csv, recategorize, save_rule
+from app.importer import (
+    card_from_filename, import_rows, match_refunds, parse_chase_csv, recategorize, save_rule,
+)
 from app.seed_data import FIXED, ONEOFF
 
 # A category is flagged when actual spend is more than this % above target.
@@ -29,6 +31,7 @@ async def lifespan(app: FastAPI):
     init_db()  # create tables + load targets and merchant map
     with get_conn() as conn:
         recategorize(conn)  # apply any map changes to already-imported rows
+        match_refunds(conn)  # pair full refunds with their charges
     yield
 
 
@@ -99,7 +102,8 @@ def months():
                       ROUND(SUM(CASE WHEN is_oneoff = 1 THEN amount ELSE 0 END), 2) AS oneoff_total,
                       MIN(date) AS first_date,
                       MAX(date) AS last_date
-               FROM transactions GROUP BY month ORDER BY month"""
+               FROM transactions WHERE refund_pair_id IS NULL  -- refunded pairs net to zero
+               GROUP BY month ORDER BY month"""
         ).fetchall()
     return [{**dict(r), "variable_target": variable_target} for r in rows]
 
@@ -128,6 +132,8 @@ async def import_csv(
             per_file.append({"file": f.filename, "card_last4": card, **result})
             for k in totals:
                 totals[k] += result[k]
+        # A refund can arrive in a later file than its charge: re-pair everything.
+        totals["refunds_matched"] = match_refunds(conn)
     return {**totals, "files": per_file}
 
 
@@ -218,7 +224,7 @@ def summary(month: str):
             r["category"]: r["total"]
             for r in conn.execute(
                 """SELECT category, ROUND(SUM(amount), 2) AS total FROM transactions
-                   WHERE month = ? AND is_oneoff = 0
+                   WHERE month = ? AND is_oneoff = 0 AND refund_pair_id IS NULL
                      AND category IS NOT NULL
                    GROUP BY category""",
                 (month,),
@@ -230,7 +236,7 @@ def summary(month: str):
                                           THEN amount END), 0), 2) AS uncategorized,
                  ROUND(COALESCE(SUM(CASE WHEN is_oneoff = 1 THEN amount END), 0), 2) AS oneoffs,
                  ROUND(COALESCE(SUM(CASE WHEN is_fixed = 1 THEN amount END), 0), 2) AS fixed
-               FROM transactions WHERE month = ?""",
+               FROM transactions WHERE month = ? AND refund_pair_id IS NULL""",
             (month,),
         ).fetchone()
         # One-offs stay out of the averages but are still listed, never hidden.
@@ -238,7 +244,7 @@ def summary(month: str):
             dict(r)
             for r in conn.execute(
                 """SELECT date, description, amount, category FROM transactions
-                   WHERE month = ? AND is_oneoff = 1 ORDER BY amount DESC""",
+                   WHERE month = ? AND is_oneoff = 1 AND refund_pair_id IS NULL ORDER BY amount DESC""",
                 (month,),
             )
         ]
@@ -277,12 +283,32 @@ def transactions(month: str):
     _check_month(month)
     with get_conn() as conn:
         rows = conn.execute(
-            """SELECT id, date, description, merchant_normalized, amount, category,
-                      card_last4, is_oneoff, is_fixed
-               FROM transactions WHERE month = ? ORDER BY date, id""",
+            """SELECT t.id, t.date, t.description, t.merchant_normalized, t.amount, t.category,
+                      t.card_last4, t.is_oneoff, t.is_fixed, t.refund_pair_id,
+                      p.date AS pair_date, p.amount AS pair_amount
+               FROM transactions t LEFT JOIN transactions p ON p.id = t.refund_pair_id
+               WHERE t.month = ? ORDER BY t.date, t.id""",
             (month,),
         ).fetchall()
     return [
         {**dict(r), "is_oneoff": bool(r["is_oneoff"]), "is_fixed": bool(r["is_fixed"])}
         for r in rows
     ]
+
+
+@app.get("/refunds")
+def refunds():
+    """Every refund or credit, newest first, with the charge it cancels.
+
+    full refund (matched): charge + refund are netted out of all totals.
+    partial / unmatched:   the credit stays and lowers its month's total.
+    """
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT r.id, r.date, r.description, r.amount, r.category,
+                      c.id AS charge_id, c.date AS charge_date, c.description AS charge_description,
+                      c.amount AS charge_amount
+               FROM transactions r LEFT JOIN transactions c ON c.id = r.refund_pair_id
+               WHERE r.amount < 0 ORDER BY r.date DESC, r.id DESC"""
+        ).fetchall()
+    return [{**dict(r), "matched": r["charge_id"] is not None} for r in rows]
