@@ -33,7 +33,16 @@ FRIENDLY = {
     "BEN330913": "Farmacias Benavides", "INM RECAUDA": "INM (immigration)", "ZOLA": "Zola registry",
     "AMERICAN ACADEMY OF PEDI": "American Academy of Pediatrics", "AUNA": "Auna",
     "TOTAL PASS": "Total Pass (gym)", "EVER INSURANCE": "Ever Insurance", "TICKETMASTER": "Ticketmaster",
+    "DUOLINGO": "Duolingo", "SPOTIFY": "Spotify", "NETFLIX": "Netflix", "APPLE.COM/BILL": "Apple (iCloud/apps)",
+    "PRIME VIDEO": "Prime Video", "ANTHROPIC": "Claude", "CLAUDE": "Claude", "DEEPSTASH": "Deepstash",
+    "SMARTFIT": "Smart Fit", "SUNBIZ": "Florida Sunbiz report",
 }
+
+# Recurring subscriptions to review together. A merchant with no charge in
+# the last 3 months (and no yearly bill in the last year) counts as cancelled.
+SUBSCRIPTIONS = ("SPOTIFY", "NETFLIX", "APPLE.COM/BILL", "PRIME VIDEO", "AMZN DIGITAL", "ANTHROPIC",
+                 "CLAUDE", "DUOLINGO", "TOTAL PASS", "SMARTFIT", "DEEPSTASH", "UBER *ONE")
+EASY_CANCELS = ("Duolingo", "Prime Video", "Netflix")  # nice-to-haves the family named or that overlap
 
 
 def friendly(merchant: str) -> str:
@@ -107,6 +116,37 @@ def _unrefunded_doubles(conn, month: str) -> list:
            GROUP BY date, description, amount HAVING COUNT(*) > 1 ORDER BY amount DESC""",
         (month,),
     ).fetchall()
+
+
+def subscriptions(conn, month: str) -> list[dict]:
+    """Active subscriptions as of the end of `month`, each with a monthly cost.
+
+    Yearly ones (category 'Yearly bill') cost amount/12; monthly ones the
+    average of the last 3 months.
+    """
+    end = date(int(month[:4]) + int(month[5:]) // 12, int(month[5:]) % 12 + 1, 1)
+    year_ago = date(end.year - 1, end.month, 1).isoformat()
+    quarter_ago = date(end.year if end.month > 3 else end.year - 1, (end.month - 4) % 12 + 1, 1).isoformat()
+    found: dict = {}
+    for r in conn.execute(
+        """SELECT date, description, merchant_normalized, amount, category FROM transactions
+           WHERE refund_pair_id IS NULL AND date >= ? AND date < ?""", (year_ago, end.isoformat())):
+        up = r["description"].upper()
+        if not any(w in up.replace(" ", "") or w in up for w in SUBSCRIPTIONS):
+            continue
+        name = friendly(r["merchant_normalized"] or r["description"])
+        sub = found.setdefault(name, {"name": name, "yearly": 0.0, "recent": 0.0, "last": ""})
+        if r["category"] == "Yearly bill":
+            sub["yearly"] += r["amount"]
+        elif r["date"] >= quarter_ago:
+            sub["recent"] += r["amount"]
+        sub["last"] = max(sub["last"], r["date"])
+    out = []
+    for sub in found.values():
+        monthly = sub["yearly"] / 12 + sub["recent"] / 3
+        if monthly >= 0.5:  # nothing lately = cancelled (e.g. Deepstash)
+            out.append({"name": sub["name"], "monthly": round(monthly, 2), "yearly_bill": sub["yearly"] > 0})
+    return sorted(out, key=lambda x: -x["monthly"])
 
 
 def build(conn, month: str) -> dict:
@@ -254,6 +294,23 @@ def build(conn, month: str) -> dict:
                                else f"Pause non-essential {cat.lower()}",
                                "detail": f"bring it back to its {_money(t)} target",
                                "saving": saving})
+
+    # 6b. Subscriptions: what they add up to, and which are easy to cancel ----
+    subs = subscriptions(conn, month)
+    if subs:
+        total = sum(x["monthly"] for x in subs)
+        themes.append({
+            "kind": "watch", "title": f"Subscriptions: {_money(total)} a month ({_money(total * 12)} a year)",
+            "detail": ", ".join(f"{x['name']} {_money(x['monthly'])}" + (" (paid yearly)" if x["yearly_bill"] else "")
+                                for x in subs) + ".",
+            "amount": total,
+        })
+        easy = [x for x in subs if x["name"] in EASY_CANCELS]
+        q = (f"Subscriptions cost about {_money(total)} a month. Which ones do we really use?")
+        if easy:
+            q += " Easy ones to cancel: " + ", ".join(
+                f"{x['name']} ({_money(x['monthly'] * 12)} a year)" for x in easy) + "."
+        questions.append(q)
 
     # 7. Big single charges (not one-offs) --------------------------------------
     big = sorted(cur["big"], key=lambda r: -r["amount"])[:4]

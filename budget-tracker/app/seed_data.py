@@ -90,7 +90,6 @@ MERCHANT_MAP = {
         "AMAMANTANDO", "SMARTFIT", "CONEKTA*SICLO", "ZTL*SICLO",
         "ACUATIC",  # Mateo's swim lessons
         "SICLO", "UNIVERSITY OF MIAMI",
-        "AMERICAN ACADEMY OF PEDI",  # for the babies
         "BEN330913", "BENAVIDES",  # Farmacias Benavides
         "TOTAL PASS",  # gym pass
         "DR SERGIO BENITES", "SOYMAMAYPED",
@@ -117,7 +116,7 @@ MERCHANT_MAP = {
         "DHL",  # immigration paperwork errands, ~1x/year
     ],
     ONEOFF: [
-        "ARPIN", "PUBLIC STORAGE", "USCIS", "INM RECAUDA", "NIC*-FL SUNBIZ",
+        "ARPIN", "PUBLIC STORAGE", "USCIS", "INM RECAUDA", 
         "USCUSTOMS",
         "TARGET",  # one-time clothes shopping, not ongoing
         "PALACIO HIERRO", "APRENDE PEQUE",
@@ -125,6 +124,9 @@ MERCHANT_MAP = {
     ],
     YEARLY: [
         "EVER INSURANCE",  # yearly insurance, ~$10k (Dec 2026)
+        "AMERICAN ACADEMY OF PEDI",  # yearly membership (for the babies)
+        "NIC*-FL SUNBIZ",  # Florida annual business report
+        "DUOLINGO",  # 12-month subscription
     ],
     FIXED: [
         "AUNA",  # parents' insurance + Maura care

@@ -259,7 +259,7 @@ def test_new_category_rules(client):
            for t in client.get(f"/transactions?month={m}").json()}
     assert txs["CLIP MX*BAMBINO IPM PO"]["category"] == "Shopping"
     assert txs["ZOLA.COM*REGISTRY"]["is_oneoff"] is True
-    assert txs["AMERICAN ACADEMY OF PEDI"]["category"] == "Health & Wellness"
+    assert txs["AMERICAN ACADEMY OF PEDI"]["category"] == "Yearly bill"  # yearly membership
     assert txs["REST IWASHI"]["category"] == "Food & Dining"
 
 
