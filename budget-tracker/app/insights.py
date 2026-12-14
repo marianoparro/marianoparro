@@ -1,0 +1,304 @@
+"""Insights: turn a month of numbers into themes, a catch-up plan and
+questions to talk through. Plain rules over the transactions, no AI (free).
+
+Each theme is {kind, title, detail, amount}:
+  kind = "headline" | "oneoff" | "habit" | "over" | "watch" | "win"
+The plan lists concrete cuts ("levers"), biggest first, until this month's
+overspend (plus a share of its one-offs) is covered.
+"""
+
+from collections import defaultdict
+from datetime import date
+
+from app import settings
+
+# Merchants whose Food & Dining charges are home delivery, not eating out.
+DELIVERY_WORDS = ("UBER", "UBR", "RAPPI", "DOORDASH", "DLO")
+FRIDAY = 4
+ONEOFF_SPREAD_MONTHS = 3     # absorb a month's one-offs over this many months
+YEARLY_BILL = 3000           # ...but a single charge this big over 12 (e.g. insurance)
+BIG_CHARGE = 250
+
+
+def _is_delivery(description: str) -> bool:
+    d = description.upper()
+    return any(w in d for w in DELIVERY_WORDS)
+
+
+# Readable names for merchants whose bank descriptions are cryptic. Keys are
+# matched as text inside the cleaned merchant name.
+FRIENDLY = {
+    "UBER EATS": "Uber Eats", "UBEREATS": "Uber Eats", "UBER *EATS": "Uber Eats", "UBER*EATS": "Uber Eats",
+    "PENDING.UBER": "Uber Eats", "RAPPI": "Rappi", "AMAZON": "Amazon", "AMZN": "Amazon",
+    "BEN330913": "Farmacias Benavides", "INM RECAUDA": "INM (immigration)", "ZOLA": "Zola registry",
+    "AMERICAN ACADEMY OF PEDI": "American Academy of Pediatrics", "AUNA": "Auna",
+    "TOTAL PASS": "Total Pass (gym)", "EVER INSURANCE": "Ever Insurance", "TICKETMASTER": "Ticketmaster",
+}
+
+
+def friendly(merchant: str) -> str:
+    up = (merchant or "").upper()
+    for key, name in FRIENDLY.items():
+        if key in up:
+            return name
+    # "CLIP MX*BAMBINO IPM PO" -> "Bambino Ipm Po": drop payment-processor prefixes
+    return (up.split("*", 1)[1] if "*" in up else up).strip().title()
+
+
+def _money(x: float) -> str:
+    return f"-${abs(x):,.0f}" if x < 0 else f"${x:,.0f}"
+
+
+def _month_rows(conn, month: str) -> list:
+    """Every counted transaction of a month (refunded pairs excluded)."""
+    return conn.execute(
+        """SELECT date, description, merchant_normalized, amount, category, is_oneoff
+           FROM transactions WHERE month = ? AND refund_pair_id IS NULL""",
+        (month,),
+    ).fetchall()
+
+
+def _measures(rows) -> dict:
+    """The numbers every rule needs, for one month of rows."""
+    m = {
+        "card": 0.0, "oneoffs": 0.0, "by_cat": defaultdict(float), "delivery": 0.0,
+        "delivery_orders": 0, "eat_out": 0.0, "friday_out": 0.0, "fridays": set(),
+        "amazon": 0.0, "amazon_orders": 0, "uncategorized": 0.0,
+        "merchants": defaultdict(lambda: defaultdict(float)), "oneoff_rows": [], "big": [],
+    }
+    for r in rows:
+        amt, cat, desc = r["amount"], r["category"], r["description"]
+        if r["is_oneoff"]:
+            m["oneoffs"] += amt
+            m["oneoff_rows"].append(r)
+            continue
+        m["card"] += amt
+        m["by_cat"][cat or "Uncategorized"] += amt
+        m["merchants"][cat or "Uncategorized"][friendly(r["merchant_normalized"] or desc)] += amt
+        if cat is None:
+            m["uncategorized"] += amt
+        if cat == "Food & Dining":
+            if _is_delivery(desc):
+                m["delivery"] += amt
+                m["delivery_orders"] += amt > 5  # tips/fees aren't orders
+            else:
+                m["eat_out"] += amt
+                if date.fromisoformat(r["date"]).weekday() == FRIDAY:
+                    m["friday_out"] += amt
+                    m["fridays"].add(r["date"])
+        if "AMAZON" in desc.upper() or "AMZN" in desc.upper():
+            m["amazon"] += amt
+            m["amazon_orders"] += amt > 0
+        if amt >= BIG_CHARGE:
+            m["big"].append(r)
+    return m
+
+
+def _top_merchants(m: dict, category: str, n: int = 3) -> str:
+    items = sorted(m["merchants"][category].items(), key=lambda kv: -kv[1])[:n]
+    return ", ".join(f"{name} {_money(v)}" for name, v in items if v > 0)
+
+
+def _unrefunded_doubles(conn, month: str) -> list:
+    """Same merchant, same amount, same day, charged twice, never refunded."""
+    return conn.execute(
+        """SELECT date, description, amount, COUNT(*) AS n FROM transactions
+           WHERE month = ? AND refund_pair_id IS NULL AND amount >= 20 AND is_oneoff = 0
+           GROUP BY date, description, amount HAVING COUNT(*) > 1 ORDER BY amount DESC""",
+        (month,),
+    ).fetchall()
+
+
+def build(conn, month: str) -> dict:
+    targets = {r["category"]: r["monthly_target"] for r in conn.execute(
+        "SELECT category, monthly_target FROM budget_targets")}
+    target = sum(targets.values())
+    tax = targets.get("Taxes", 0)
+    all_months = [r["month"] for r in conn.execute(
+        "SELECT DISTINCT month FROM transactions WHERE refund_pair_id IS NULL ORDER BY month")]
+    prev = [x for x in all_months if x < month][-3:]
+    cur = _measures(_month_rows(conn, month))
+    past = [_measures(_month_rows(conn, x)) for x in prev]
+
+    def avg(key):
+        return sum(p[key] for p in past) / len(past) if past else None
+
+    plan = settings.plan()
+    name = date.fromisoformat(month + "-01").strftime("%B")
+    # The latest month is usually still in progress: say so.
+    (last,) = conn.execute("SELECT MAX(date) FROM transactions WHERE month = ?", (month,)).fetchone()
+    first_of_next = date(int(month[:4]) + int(month[5:]) // 12, int(month[5:]) % 12 + 1, 1)
+    partial = bool(last) and month == all_months[-1] and (first_of_next - date.fromisoformat(last)).days > 3
+    if partial:
+        name += f" so far (through {date.fromisoformat(last).strftime('%b %-d')})"
+    themes, questions, levers = [], [], []
+
+    # 1. Headline ------------------------------------------------------------
+    over = cur["card"] - target
+    headline = (f"Card spending was {_money(cur['card'])}, "
+                + (f"{_money(over)} over your {_money(target)} target" if over > 0
+                   else f"{_money(-over)} under your {_money(target)} target"
+                   + (" with the month still going" if partial else "")))
+    if cur["oneoffs"] > 0:
+        headline += f", plus {_money(cur['oneoffs'])} of one-offs"
+    if plan["monthly_net_income"] is not None and plan["monthly_fixed_costs"] is not None:
+        saved = plan["monthly_net_income"] - plan["monthly_fixed_costs"] - cur["card"] - tax - cur["oneoffs"]
+        headline += (f". You saved {_money(saved)}" if saved >= 0
+                     else f". You spent {_money(-saved)} more than you earned")
+        goal = plan["yearly_savings_goal"]
+        if goal:
+            headline += f" (goal {_money(goal / 12)} a month)"
+    themes.append({"kind": "headline", "title": f"{name} in one line", "detail": headline + ".", "amount": cur["card"]})
+
+    # 2. One-offs, grouped by merchant -----------------------------------------
+    if cur["oneoffs"] > 0:
+        groups = defaultdict(lambda: [0.0, 0])
+        for r in cur["oneoff_rows"]:
+            g = groups[friendly(r["merchant_normalized"] or r["description"])]
+            g[0] += r["amount"]
+            g[1] += 1
+        parts = [f"{k} {_money(v[0])}" + (f" ({v[1]} charges)" if v[1] > 1 else "")
+                 for k, v in sorted(groups.items(), key=lambda kv: -kv[1][0])[:4]]
+        themes.append({
+            "kind": "oneoff", "title": f"One-offs added {_money(cur['oneoffs'])}",
+            "detail": "Not part of your normal month, but real money: " + "; ".join(parts) + ".",
+            "amount": cur["oneoffs"],
+        })
+        for k, v in groups.items():
+            if "INSURANCE" in k.upper() and v[0] > 1000:
+                questions.append(f"The {k} charge was {_money(v[0])}. If it's yearly, should we put aside "
+                                 f"{_money(v[0] / 12)} a month so next year's bill isn't a shock?")
+
+    # 3. Delivery --------------------------------------------------------------
+    if cur["delivery"] > 50:
+        a = avg("delivery")
+        food = cur["by_cat"].get("Food & Dining", 0)
+        share = f"{cur['delivery'] / food:.0%} of Food & Dining" if food > 0 else ""
+        trend = f" Your 3-month average is {_money(a)}." if a else ""
+        themes.append({
+            "kind": "habit", "title": f"Delivery cost {_money(cur['delivery'])}",
+            "detail": f"About {cur['delivery_orders']} Uber Eats / Rappi order{'s' if cur['delivery_orders'] != 1 else ''} ({share}).{trend}",
+            "amount": cur["delivery"],
+        })
+        if cur["delivery_orders"] > 8:
+            per_order = cur["delivery"] / max(cur["delivery_orders"], 1)
+            keep = 8  # about twice a week
+            saving = max(0, (cur["delivery_orders"] - keep) * per_order)
+            levers.append({"title": "Order delivery at most twice a week",
+                           "detail": f"{cur['delivery_orders']} orders → {keep}, at ~{_money(per_order)} an order",
+                           "saving": saving})
+            questions.append(f"We ordered delivery about {cur['delivery_orders']} times. Which nights could we cook instead?")
+
+    # 4. Friday nights out -------------------------------------------------------
+    if cur["friday_out"] > 0:
+        n = len(cur["fridays"])
+        per = cur["friday_out"] / n
+        a = avg("friday_out")
+        trend = f" (3-month average {_money(a)} a month)" if a else ""
+        themes.append({
+            "kind": "habit", "title": f"Friday nights out cost {_money(cur['friday_out'])}",
+            "detail": f"{n} Friday{'s' if n > 1 else ''}, about {_money(per)} each{trend}. "
+                      f"That's {cur['friday_out'] / max(cur['eat_out'], 1):.0%} of eating out, and small next to delivery.",
+            "amount": cur["friday_out"],
+        })
+        if n > 2:
+            levers.append({"title": "Keep Friday dinners to 2 a month",
+                           "detail": f"{n} Fridays → 2, at ~{_money(per)} each",
+                           "saving": (n - 2) * per})
+        questions.append(f"Friday dinners run ~{_money(per)} a night. Is that money we're happy to keep spending? "
+                         "(It's one of the better-value treats on this list.)")
+
+    # 5. Amazon ----------------------------------------------------------------
+    if cur["amazon"] > 100:
+        a = avg("amazon")
+        trend = (f", {'up' if cur['amazon'] > a else 'down'} from a {_money(a)} 3-month average" if a else "")
+        themes.append({
+            "kind": "watch", "title": f"Amazon: {_money(cur['amazon'])}",
+            "detail": f"{cur['amazon_orders']} orders after refunds{trend}.",
+            "amount": cur["amazon"],
+        })
+        if cur["amazon"] > 400:
+            levers.append({"title": "One Amazon order a week, with a list",
+                           "detail": f"{cur['amazon_orders']} orders this month; aim to cut spend by a third",
+                           "saving": cur["amazon"] / 3})
+            questions.append(f"{cur['amazon_orders']} Amazon orders this month. What were the big ones, and were they planned?")
+
+    # 6. Categories over target, with the merchants that did it ----------------
+    for cat, actual in sorted(cur["by_cat"].items(), key=lambda kv: -kv[1]):
+        t = targets.get(cat)
+        if not t or cat == "Taxes" or actual <= t * 1.1:
+            continue
+        themes.append({
+            "kind": "over", "title": f"{cat}: {_money(actual - t)} over",
+            "detail": f"{_money(actual)} against a {_money(t)} target. Biggest: {_top_merchants(cur, cat)}.",
+            "amount": actual - t,
+        })
+        if cat in ("Shopping", "Travel", "Entertainment", "Personal"):
+            saving = actual - t
+            amazon_cut = next((lv["saving"] for lv in levers if lv["title"].startswith("One Amazon")), 0)
+            if cat == "Shopping":
+                saving -= amazon_cut  # the Amazon cut already covers part of Shopping
+            if saving > 0:
+                levers.append({"title": f"Pause other non-essential {cat.lower()}" if cat == "Shopping" and amazon_cut
+                               else f"Pause non-essential {cat.lower()}",
+                               "detail": f"bring it back to its {_money(t)} target",
+                               "saving": saving})
+
+    # 7. Big single charges (not one-offs) --------------------------------------
+    big = sorted(cur["big"], key=lambda r: -r["amount"])[:4]
+    if big:
+        themes.append({
+            "kind": "watch", "title": f"{len(cur['big'])} big charge{'s' if len(cur['big']) > 1 else ''} over {_money(BIG_CHARGE)}",
+            "detail": "; ".join(f"{friendly(r['merchant_normalized'] or r['description'])} {_money(r['amount'])} "
+                                f"({date.fromisoformat(r['date']).strftime('%b %-d')})" for r in big) + ".",
+            "amount": sum(r["amount"] for r in cur["big"]),
+        })
+
+    # 8. Possible double charges never refunded --------------------------------
+    for r in _unrefunded_doubles(conn, month):
+        themes.append({
+            "kind": "watch", "title": f"Charged twice? {friendly(r['description'])} {_money(r['amount'])}",
+            "detail": f"{r['n']} identical charges on {r['date']} and no refund yet. Worth checking.",
+            "amount": r["amount"] * (r["n"] - 1),
+        })
+
+    # 9. Wins: categories well under target -------------------------------------
+    wins = [f"{c} ({_money(cur['by_cat'].get(c, 0))} of {_money(t)})" for c, t in targets.items()
+            if c not in ("Taxes", "Fixed") and t >= 100 and cur["by_cat"].get(c, 0) < t * 0.6]
+    if wins:
+        themes.append({"kind": "win", "title": "Under budget", "detail": ", ".join(wins[:4]) + ".", "amount": 0})
+
+    if cur["uncategorized"] > 100:
+        themes.append({"kind": "watch", "title": f"{_money(cur['uncategorized'])} uncategorized",
+                       "detail": "Give these a category in Transactions so the themes above are complete.",
+                       "amount": cur["uncategorized"]})
+
+    # Catch-up plan --------------------------------------------------------------
+    # One-offs are made up over a few months; a big yearly bill (insurance)
+    # over a year, which is when it comes around again.
+    oneoff_share = sum(r["amount"] / (12 if r["amount"] >= YEARLY_BILL else ONEOFF_SPREAD_MONTHS)
+                       for r in cur["oneoff_rows"] if r["amount"] > 0)
+    to_cover = max(0.0, over) + oneoff_share
+    levers.sort(key=lambda lv: -lv["saving"])
+    running = 0.0
+    for lv in levers:
+        lv["saving"] = round(lv["saving"], 2)
+        running += lv["saving"]
+        lv["covered"] = running >= to_cover > 0
+    plan_out = {
+        "overspend": round(max(0.0, over), 2),
+        "oneoff_share": round(oneoff_share, 2),
+        "spread_months": ONEOFF_SPREAD_MONTHS,
+        "to_cover": round(to_cover, 2),
+        "levers": levers,
+        "total_saving": round(running, 2),
+    }
+
+    if over > 0 and levers:
+        questions.append(f"To make up {_money(to_cover)} next month, which two of the cuts below are we "
+                         "actually willing to do?")
+    if over <= 0 and cur["oneoffs"] <= 0:
+        questions.append("We stayed on target. Do we move the extra into savings, or keep a buffer?")
+
+    return {"month": month, "partial": partial, "compared_with": prev, "themes": themes,
+            "plan": plan_out, "questions": questions}

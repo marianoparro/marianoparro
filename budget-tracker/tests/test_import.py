@@ -261,3 +261,30 @@ def test_new_category_rules(client):
     assert txs["ZOLA.COM*REGISTRY"]["is_oneoff"] is True
     assert txs["AMERICAN ACADEMY OF PEDI"]["category"] == "Health & Wellness"
     assert txs["REST IWASHI"]["category"] == "Food & Dining"
+
+
+def test_insights_themes_plan_and_questions(client):
+    # Oct 2/9/16 2026 are Fridays
+    rows = ["10/02/2026,10/03/2026,REST HOTARU LOMAS,Food,Sale,-99.00,",
+            "10/09/2026,10/10/2026,COM REST MANAW,Food,Sale,-91.00,",
+            "10/16/2026,10/17/2026,REST IWASHI,Food,Sale,-120.00,",
+            "10/19/2026,10/20/2026,INM RECAUDACIONMU,Bills,Sale,-303.75,",
+            "10/19/2026,10/20/2026,INM RECAUDACIONMU,Bills,Sale,-303.75,",
+            "10/13/2026,10/14/2026,Amazon.com  Inc. AMZN,Shopping,Sale,-288.58,",
+            "10/13/2026,10/14/2026,Amazon.com  Inc. AMZN,Shopping,Sale,-288.58,"]
+    rows += [f"10/{d:02d}/2026,10/{d:02d}/2026,DLO*UBER EATS,Food,Sale,-70.00," for d in range(1, 31, 2)]
+    upload(client, "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n" + "\n".join(rows) + "\n")
+    d = client.get("/insights/2026-10").json()
+    titles = [t["title"] for t in d["themes"]]
+    assert d["themes"][0]["kind"] == "headline"
+    assert "Friday nights out cost $310" in titles
+    assert "Delivery cost $1,050" in titles
+    oneoff = next(t for t in d["themes"] if t["kind"] == "oneoff")
+    assert "INM (immigration) $608 (2 charges)" in oneoff["detail"]
+    assert "Charged twice? Amazon $289" in titles
+    assert any(t["title"] == "Food & Dining: $560 over" for t in d["themes"])
+    plan = d["plan"]
+    assert plan["overspend"] == 0  # 1,627 card spend vs 5,815 target
+    assert plan["oneoff_share"] == round(607.5 / 3, 2)
+    assert plan["levers"][0]["title"] == "Order delivery at most twice a week"
+    assert any("cook" in q for q in d["questions"])

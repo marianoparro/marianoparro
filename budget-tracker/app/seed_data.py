@@ -41,6 +41,8 @@ MERCHANT_MAP = {
         "MANAW", "KINGPING", "COLIMA CONSTELA", "PARQUE FELIX", "TABERNA",
         "WUZIPAY*MAXIMUS", "IVOIRE", "FRATELLI", "SLIDERS", "AZUL CONDESA",
         "NO BAD COFFEE",
+        "PENDING.UBER.COM",  # Uber Eats charges billed under this name
+        "PANADERIA", "PAN GPO EMP", "TIERRA GARAT", "CLIP MX*PEKA", "SINENSIS",
     ],
     "Shopping": [
         "AMAZON", "AMZN", "WALMART.COM", "TEMU", "NORDSTROM",
@@ -66,6 +68,7 @@ MERCHANT_MAP = {
         "CORAL GABLES PAY",
         # Uber rides in CDMX: real, ongoing transport while we have no car.
         "DLO UBERRIDES", "UBER RIDES", "UBER TRIP", "DLO*UBER",  # "DLO*UBER EATS" is longer, so eats still win
+        "PEMEX", "ESTACIONAMIENTO",
     ],
     "Groceries": [
         "SUMESA", "PUBLIX", "ALDI", "WHOLEFDS", "TRADER JOE", "OXXO",
@@ -76,6 +79,7 @@ MERCHANT_MAP = {
         "CARULLA", "WONG", "VIVANDA", "PVEA", "JUMBO", "TIENDAS D1",
         "SUPERMERCADO", "LA MARGARITA", "ZOCO FRESH",
         "COSTCO", "WAL MART",
+        "CHEDRAUI", "CITY MARKET", "LA COMER", "SORIANA", "^ABTS",  # ABTS = abarrotes (grocery shops)
     ],
     "Health & Wellness": [
         "UHEALTH", "MSMC", "NICKLAUS", "QUEST DIAG", "CVS", "WALGREEN",
@@ -86,10 +90,12 @@ MERCHANT_MAP = {
         "AMERICAN ACADEMY OF PEDI",  # for the babies
         "BEN330913", "BENAVIDES",  # Farmacias Benavides
         "TOTAL PASS",  # gym pass
+        "DR SERGIO BENITES", "SOYMAMAYPED",
     ],
     "Entertainment": [
         "CINEPOLIS", "ZOO DE CHAP", "PINECREST", "FROST SCIENCE",
         "TICKETMASTER",
+        "GOLIIIVE", "TEATRO",
         "KIDS EMPIRE", "JUNGLE ISLAND",
     ],
     "Bills & Utilities": [
@@ -104,6 +110,7 @@ MERCHANT_MAP = {
         "GO NAILS",
         "SHANNON-USHER",  # recurring coaching
         "VAGARO",
+        "CHONGUITOS",  # kids' haircuts
         "DHL",  # immigration paperwork errands, ~1x/year
     ],
     ONEOFF: [
@@ -112,6 +119,7 @@ MERCHANT_MAP = {
         "TARGET",  # one-time clothes shopping, not ongoing
         "PALACIO HIERRO", "APRENDE PEQUE",
         "ZOLA",  # one-time gift to a friend
+        "EVER INSURANCE",  # yearly insurance, ~$10k (Dec 2026)
     ],
     FIXED: [
         "AUNA",  # parents' insurance + Maura care

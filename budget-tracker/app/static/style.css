@@ -326,3 +326,33 @@ button:disabled { opacity: 0.6; cursor: default; }
   padding: 8px 12px; border-radius: 10px; font-size: 12px; line-height: 1.45;
   max-width: 240px; box-shadow: var(--shadow);
 }
+
+/* ---------- Insights ---------- */
+.insight-summary .ins-kicker { font-size: 13px; color: var(--text-2); font-weight: 500; }
+.ins-headline { font-size: 19px; font-weight: 600; line-height: 1.45; margin: 6px 0 4px; letter-spacing: -0.01em; }
+.ins-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.ins-card { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--text-3);
+  border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
+.ins-card h3 { font-size: 16px; margin: 4px 0 6px; letter-spacing: -0.01em; }
+.ins-card p { margin: 0; color: var(--text-2); font-size: 14px; }
+.ins-kind { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); }
+.ins-card.over { border-left-color: var(--critical); }
+.ins-card.over .ins-kind { color: var(--critical); }
+.ins-card.oneoff { border-left-color: var(--series-2); }
+.ins-card.oneoff .ins-kind { color: var(--series-2); }
+.ins-card.habit { border-left-color: var(--series); }
+.ins-card.habit .ins-kind { color: var(--series); }
+.ins-card.watch { border-left-color: var(--warning); }
+.ins-card.watch .ins-kind { color: var(--warning); }
+.ins-card.win { border-left-color: var(--good); }
+.ins-card.win .ins-kind { color: var(--good); }
+.ins-levers { list-style: none; margin: 0; padding: 0; counter-reset: lever; }
+.ins-levers li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--grid); }
+.ins-levers li:last-child { border-bottom: 0; }
+.ins-levers li > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ins-levers .num { text-align: right; white-space: nowrap; font-weight: 600; display: flex; flex-direction: column; }
+.ins-levers .muted { font-weight: 400; font-size: 12px; margin: 0; }
+.ins-levers li.covered ~ li { opacity: 0.55; }  /* cuts beyond what's needed */
+.ins-short { margin: 12px 0 0; font-size: 13px; color: var(--text-2); }
+.ins-questions { margin: 0; padding-left: 20px; display: grid; gap: 10px; }
+.ins-questions li { line-height: 1.5; }

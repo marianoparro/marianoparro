@@ -31,6 +31,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>
         <span>Overview</span>
       </button>
+      <button type="button" data-tab="insights">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
+        <span>Insights</span>
+      </button>
       <button type="button" data-tab="categories">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
         <span>Categories</span>
@@ -95,6 +99,25 @@
         </div>
         <div class="chart" id="trend-chart"></div>
       </section>
+    </div>
+
+    <!-- ============ Insights: themes, catch-up plan, questions ============ -->
+    <div class="view" data-view="insights" hidden>
+      <section class="card insight-summary" id="ins-summary"></section>
+      <div class="ins-grid" id="ins-themes"></div>
+      <div class="two-col">
+        <section class="card">
+          <div class="card-head">
+            <h2>What to cut next month</h2>
+            <p class="muted" id="ins-plan-note"></p>
+          </div>
+          <div id="ins-plan"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>To talk about together</h2></div>
+          <ol class="ins-questions" id="ins-questions"></ol>
+        </section>
+      </div>
     </div>
 
     <!-- ============ Categories ============ -->

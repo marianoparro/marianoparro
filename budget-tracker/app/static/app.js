@@ -96,6 +96,7 @@ async function selectMonth(month) {
   renderOneoffs();
   renderFilterOptions();
   renderTransactions();
+  if (state.tab === "insights") renderInsights();
 }
 
 async function refreshAll() {
@@ -133,6 +134,7 @@ function showTab(name) {
   document.querySelectorAll(".view").forEach((v) => { v.hidden = v.dataset.view !== name; });
   document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
   if (state.month) history.replaceState(null, "", `#${state.month}/${name}`);
+  if (name === "insights" && state.summary) renderInsights();
   window.scrollTo({ top: 0 });
 }
 
@@ -280,6 +282,46 @@ function renderFlow(f) {
             : row(`− One-offs <span class="hint">year = paid so far in ${year}</span>`, f.oneoffs, oneoffsYearToDate())}
     ${row("= Saved", f.saved, f.ytd ? f.saved / f.n : f.perYear, "total")}
     ${f.goal ? row("Goal", f.goal, f.ytd ? f.goal / f.n : c.yearly_savings_goal, "goal") : ""}`;
+}
+
+// ---------- insights ----------
+// Built on the server from plain rules over the month's transactions
+// (GET /insights/{month}); this only lays them out.
+const KIND_LABEL = { headline: "Summary", oneoff: "One-off", habit: "Habit", over: "Over budget", watch: "Worth a look", win: "Going well" };
+
+async function renderInsights() {
+  if (!state.month) return;
+  const month = state.month;
+  const d = await api(`/insights/${month}`);
+  if (month !== state.month) return;  // the user switched months meanwhile
+  const [headline, ...themes] = d.themes;
+  $("#ins-summary").innerHTML = `<div class="ins-kicker">${esc(headline.title)}</div><p class="ins-headline">${esc(headline.detail)}</p>` +
+    (d.compared_with.length ? `<p class="muted">Averages compare with ${d.compared_with.map((m) => monthName(m)).join(", ")}.</p>` : "");
+  $("#ins-themes").innerHTML = themes.map((t) => `<article class="ins-card ${t.kind}">
+      <div class="ins-kind">${KIND_LABEL[t.kind] || ""}</div>
+      <h3>${esc(t.title)}</h3>
+      <p>${esc(t.detail)}</p>
+    </article>`).join("");
+
+  const p = d.plan;
+  const parts = [];
+  if (p.overspend > 0) parts.push(`${money(p.overspend)} over target`);
+  if (p.oneoff_share > 0) parts.push(`${money(p.oneoff_share)} a month toward this month's one-offs`);
+  $("#ins-plan-note").textContent = p.to_cover > 0 ? `To make up: ${parts.join(" + ")} = ${money(p.to_cover)}` : "Nothing to make up: you were on target.";
+  let running = 0;
+  const rows = p.levers.map((lv) => {
+    running += lv.saving;
+    return `<li class="${lv.covered ? "covered" : ""}">
+        <div><b>${esc(lv.title)}</b><span class="muted">${esc(lv.detail)}</span></div>
+        <div class="num">saves ${money(lv.saving)}<span class="muted">total ${money(running)}${lv.covered ? " ✓" : ""}</span></div>
+      </li>`;
+  }).join("");
+  const short = p.to_cover - p.total_saving;
+  $("#ins-plan").innerHTML = (rows ? `<ol class="ins-levers">${rows}</ol>` : `<p class="muted">No obvious cuts this month.</p>`) +
+    (p.to_cover > 0 && short > 1
+      ? `<p class="ins-short"><span class="badge warning">▼ ${money(short)} still to find</span> These cuts don't cover it all; the rest has to come from savings or a lighter month.</p>`
+      : p.to_cover > 0 ? `<p class="ins-short"><span class="badge good">✓ Covered</span> Doing the ticked cuts makes up for this month.</p>` : "");
+  $("#ins-questions").innerHTML = d.questions.map((q) => `<li>${esc(q)}</li>`).join("") || `<li class="muted">Nothing pressing this month.</li>`;
 }
 
 // ---------- charts (hand-built SVG) ----------

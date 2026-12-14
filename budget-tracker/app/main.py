@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import assistant, settings
+from app import assistant, insights, settings
 from app.auth import require_login
 from app.db import get_conn, init_db
 from app.importer import (
@@ -276,6 +276,14 @@ def summary(month: str):
         "oneoffs": oneoffs,
         "fixed_on_card_total": extras["fixed"],
     }
+
+
+@app.get("/insights/{month}")
+def month_insights(month: str):
+    """Themes, a catch-up plan and discussion questions for one month."""
+    _check_month(month)
+    with get_conn() as conn:
+        return insights.build(conn, month)
 
 
 @app.get("/transactions")
