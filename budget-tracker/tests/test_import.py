@@ -288,3 +288,20 @@ def test_insights_themes_plan_and_questions(client):
     assert plan["oneoff_share"] == round(607.5 / 3, 2)
     assert plan["levers"][0]["title"] == "Order delivery at most twice a week"
     assert any("cook" in q for q in d["questions"])
+
+
+def test_yearly_bill_spread_into_fixed_costs(client, monkeypatch):
+    monkeypatch.setenv("FIXED_COSTS", "Rent:2500")
+    upload(client, """Transaction Date,Post Date,Description,Category,Type,Amount,Memo
+12/11/2026,12/13/2026,EVER INSURANCE GLOBAL,Bills & Utilities,Sale,-9746.00,
+12/12/2026,12/13/2026,UBER   *TRIP,Travel,Sale,-14.52,
+""")
+    cfg = client.get("/config").json()
+    assert cfg["fixed_costs"][-1] == {"name": "Ever Insurance (yearly bill ÷ 12)", "amount": 812.17, "yearly": True}
+    assert cfg["monthly_fixed_costs"] == 3312.17
+    s = client.get("/summary/2026-12").json()
+    assert s["variable_total"] == 14.52 and s["oneoff_total"] == 0  # not in monthly spending
+    dec = client.get("/months").json()[-1]
+    assert dec["yearly_total"] == 9746.0 and dec["card_total"] == 9760.52  # still on the card chart
+    assert any(t["title"].startswith("Ever Insurance: $9,746 yearly bill")
+               for t in client.get("/insights/2026-12").json()["themes"])

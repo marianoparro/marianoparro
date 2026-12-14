@@ -53,7 +53,7 @@ def _month_rows(conn, month: str) -> list:
     """Every counted transaction of a month (refunded pairs excluded)."""
     return conn.execute(
         """SELECT date, description, merchant_normalized, amount, category, is_oneoff
-           FROM transactions WHERE month = ? AND refund_pair_id IS NULL""",
+           FROM transactions WHERE month = ? AND refund_pair_id IS NULL AND COALESCE(category, '') <> 'Yearly bill'""",
         (month,),
     ).fetchall()
 
@@ -123,7 +123,7 @@ def build(conn, month: str) -> dict:
     def avg(key):
         return sum(p[key] for p in past) / len(past) if past else None
 
-    plan = settings.plan()
+    plan = settings.plan(conn)
     name = date.fromisoformat(month + "-01").strftime("%B")
     # The latest month is usually still in progress: say so.
     (last,) = conn.execute("SELECT MAX(date) FROM transactions WHERE month = ?", (month,)).fetchone()
@@ -164,10 +164,21 @@ def build(conn, month: str) -> dict:
             "detail": "Not part of your normal month, but real money: " + "; ".join(parts) + ".",
             "amount": cur["oneoffs"],
         })
-        for k, v in groups.items():
-            if "INSURANCE" in k.upper() and v[0] > 1000:
-                questions.append(f"The {k} charge was {_money(v[0])}. If it's yearly, should we put aside "
-                                 f"{_money(v[0] / 12)} a month so next year's bill isn't a shock?")
+
+    # 2b. Yearly bills paid this month: spread over 12 months in fixed costs ---
+    for r in conn.execute(
+        """SELECT merchant_normalized, description, SUM(amount) AS total FROM transactions
+           WHERE month = ? AND category = 'Yearly bill' AND refund_pair_id IS NULL
+           GROUP BY merchant_normalized, description""", (month,)):
+        who = friendly(r["merchant_normalized"] or r["description"])
+        themes.append({
+            "kind": "oneoff", "title": f"{who}: {_money(r['total'])} yearly bill",
+            "detail": f"Paid this month, but counted as {_money(r['total'] / 12)} a month in your fixed costs, "
+                      "so it doesn't distort this month.",
+            "amount": r["total"],
+        })
+        questions.append(f"{who} is about {_money(r['total'] / 12)} a month. Should we move that into a separate "
+                         "savings pot each month so next year's bill is already covered?")
 
     # 3. Delivery --------------------------------------------------------------
     if cur["delivery"] > 50:

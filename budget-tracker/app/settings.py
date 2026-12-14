@@ -26,13 +26,45 @@ def fixed_costs() -> list[dict]:
     return items
 
 
-def plan() -> dict:
+def yearly_bills(conn) -> list[dict]:
+    """Yearly bills paid on the card in the last 12 months, as monthly items.
+
+    E.g. a $9,746 insurance charge becomes "Ever Insurance (yearly bill ÷ 12)"
+    at $812 a month, added to the fixed costs.
+    """
+    from datetime import date, timedelta
+
+    from app.insights import friendly
+
+    (latest,) = conn.execute("SELECT MAX(date) FROM transactions").fetchone()
+    if not latest:
+        return []
+    cutoff = (date.fromisoformat(latest) - timedelta(days=365)).isoformat()
+    rows = conn.execute(
+        """SELECT merchant_normalized, SUM(amount) AS total FROM transactions
+           WHERE category = 'Yearly bill' AND refund_pair_id IS NULL AND date > ?
+           GROUP BY merchant_normalized""",
+        (cutoff,),
+    ).fetchall()
+    return [{"name": f"{friendly(r['merchant_normalized'])} (yearly bill ÷ 12)",
+             "amount": round(r["total"] / 12, 2), "yearly": True}
+            for r in rows if r["total"] > 0]
+
+
+def plan(conn=None) -> dict:
+    """Income, fixed costs and goal. With a database connection, yearly bills
+    paid on the card are added to the fixed costs at 1/12 a month."""
     items = fixed_costs()
+    base = round(sum(i["amount"] for i in items), 2) if items else env_money("MONTHLY_FIXED_COSTS")
+    if conn is not None and base is not None:
+        yearly = yearly_bills(conn)
+        items = items + yearly
+        base = round(base + sum(i["amount"] for i in yearly), 2)
     return {
         "monthly_net_income": env_money("MONTHLY_NET_INCOME"),
         "fixed_costs": items,
         # single total with no breakdown still works via MONTHLY_FIXED_COSTS
-        "monthly_fixed_costs": round(sum(i["amount"] for i in items), 2) if items else env_money("MONTHLY_FIXED_COSTS"),
+        "monthly_fixed_costs": base,
         "yearly_savings_goal": env_money("YEARLY_SAVINGS_GOAL"),
     }
 

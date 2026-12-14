@@ -8,7 +8,7 @@ from collections import Counter
 from datetime import datetime
 
 from app.categorize import categorize, normalize_merchant
-from app.seed_data import FIXED, ONEOFF
+from app.seed_data import FIXED, ONEOFF, YEARLY
 
 # Any single charge above this is surfaced after import (for the AI agent later).
 LARGE_CHARGE = 200
@@ -137,7 +137,7 @@ def save_rule(conn, pattern: str, category: str) -> dict:
     if not pattern:
         raise ValueError("pattern can't be empty")
     valid = {r["category"] for r in conn.execute("SELECT category FROM budget_targets")}
-    valid |= {ONEOFF, FIXED}
+    valid |= {ONEOFF, FIXED, YEARLY}
     if category not in valid:
         raise ValueError(f"category must be one of: {sorted(valid)}")
     conn.execute(

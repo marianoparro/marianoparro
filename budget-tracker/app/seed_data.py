@@ -24,6 +24,9 @@ BUDGET_TARGETS = {
 # Two special categories that drive the is_oneoff / is_fixed flags.
 ONEOFF = "One-off"
 FIXED = "Fixed"
+# A big bill paid once a year (insurance): left out of monthly card spending
+# and counted as 1/12 a month in fixed costs instead.
+YEARLY = "Yearly bill"
 
 # category -> substrings to look for in the transaction description.
 # Matching is case-insensitive and ignores spacing around '*'; when several patterns
@@ -119,6 +122,8 @@ MERCHANT_MAP = {
         "TARGET",  # one-time clothes shopping, not ongoing
         "PALACIO HIERRO", "APRENDE PEQUE",
         "ZOLA",  # one-time gift to a friend
+    ],
+    YEARLY: [
         "EVER INSURANCE",  # yearly insurance, ~$10k (Dec 2026)
     ],
     FIXED: [
