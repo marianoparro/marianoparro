@@ -19,6 +19,9 @@ BUDGET_TARGETS = {
     # Auna (parents insurance + Maura care) is charged on the Chase card, so it
     # counts as card spending; its budget lives here rather than in FIXED_COSTS.
     "Fixed": 450,
+    # School costs charged on the card. Regular tuition (Plinio) is a fixed
+    # cost paid outside the card, so no monthly target here.
+    "Education": 0,
 }
 
 # Two special categories that drive the is_oneoff / is_fixed flags.
@@ -55,7 +58,6 @@ MERCHANT_MAP = {
         # Rare but recurring, so they count in averages (not one-offs):
         "I RUN & COMPANY",  # running shoes, ~1x/year
         "MONICA VINADER",  # gifts, ~2x/year
-        "BAMBINO",  # kids' clothes
         "LIVERPOOL", "ADIDAS", "SEPHORA", "GANDHI", "CASA PALACIO",
     ],
     "Travel": [
@@ -93,6 +95,9 @@ MERCHANT_MAP = {
         "BEN330913", "BENAVIDES",  # Farmacias Benavides
         "TOTAL PASS",  # gym pass
         "DR SERGIO BENITES", "SOYMAMAYPED",
+    ],
+    "Education": [
+        "BAMBINO",  # IPM Montessori: tuition + annual fee (Mateo left; one-off below)
     ],
     "Entertainment": [
         "CINEPOLIS", "ZOO DE CHAP", "PINECREST", "FROST SCIENCE",
@@ -139,8 +144,13 @@ MERCHANT_MAP = {
 # but kept out of averages; routine co-pays and parking still count.
 CONDITIONAL_ONEOFFS = {
     "QUEST DIAG": 100,
+    "BAMBINO": 0,  # Mateo left IPM Montessori: these won't repeat
     "MSMC": 100,
     "UHEALTH": 100,
     "UNIVERSITY OF MIAMI": 100,
     "NICKLAUS": 100,
 }
+
+# Delivery apps: a big order is groceries, not a meal (family rule: $150+).
+DELIVERY_WORDS = ("UBER", "UBR", "RAPPI", "DOORDASH", "DLO")
+DELIVERY_GROCERY_MIN = 150

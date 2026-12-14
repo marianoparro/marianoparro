@@ -41,8 +41,9 @@ def test_tools_on_real_rows(client):  # noqa: F811
         assert amazon["match_count"] == 1 and amazon["rows"][0]["category"] == "Shopping"
         food = assistant.tool_top_merchants(conn, {"start_month": "2026-04", "end_month": "2026-04",
                                                    "category": "Food & Dining"})
-        assert food["merchants"][0]["merchant"] == "DLO RAPPI"
-        assert food["merchants"][0]["total"] == round(324.11 - 16.15, 2)  # refund nets out
+        # the $324 Rappi order counts as groceries ($150+ delivery rule)
+        assert food["merchants"][0]["merchant"] == "DLO UBEREATS"
+        assert food["merchants"][0]["total"] == 51.66
         uncat = assistant.tool_query_transactions(conn, {"category": "Uncategorized"})
         assert {r["description"] for r in uncat["rows"]} == {"SOME NEW PLACE", "JUAN VALDEZ ARP INTERN"}
         # one-offs are excluded from merchant totals unless asked for

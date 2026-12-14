@@ -88,9 +88,10 @@ def test_summary(client):
     s = client.get("/summary/2026-04").json()
     cats = {c["category"]: c for c in s["categories"]}
     food = cats["Food & Dining"]
-    assert food["actual"] == round(324.11 - 16.15 + 51.66 + 20.80, 2)
+    # the $324 Rappi order is a grocery run ($150+ delivery rule)
+    assert food["actual"] == round(-16.15 + 51.66 + 20.80, 2)
     assert food["over_target"] is False
-    assert cats["Groceries"]["actual"] == 1100.0
+    assert cats["Groceries"]["actual"] == round(1100 + 324.11, 2)
     assert cats["Groceries"]["over_target"] is True  # 37.5% over target
     assert cats["Transport"]["actual"] == 10.48
     assert s["fixed_on_card_total"] == 431.01
@@ -257,7 +258,8 @@ def test_new_category_rules(client):
     upload(client, text)
     txs = {t["description"]: t for m in ("2026-10", "2026-11")
            for t in client.get(f"/transactions?month={m}").json()}
-    assert txs["CLIP MX*BAMBINO IPM PO"]["category"] == "Shopping"
+    assert txs["CLIP MX*BAMBINO IPM PO"]["category"] == "Education"
+    assert txs["CLIP MX*BAMBINO IPM PO"]["is_oneoff"] is True  # left the school
     assert txs["ZOLA.COM*REGISTRY"]["is_oneoff"] is True
     assert txs["AMERICAN ACADEMY OF PEDI"]["category"] == "Yearly bill"  # yearly membership
     assert txs["REST IWASHI"]["category"] == "Food & Dining"
@@ -277,17 +279,22 @@ def test_insights_themes_plan_and_questions(client):
     d = client.get("/insights/2026-10").json()
     titles = [t["title"] for t in d["themes"]]
     assert d["themes"][0]["kind"] == "headline"
-    assert "Friday nights out cost $310" in titles
-    assert "Delivery cost $1,050" in titles
+    food = next(t for t in d["themes"] if t["title"].startswith("Food & Dining"))
+    assert food["title"] == "Food & Dining: $1,360, $560 over"
+    assert "delivery $1,050 (15 orders" in food["detail"].lower()
+    assert "friday nights $310 (3 fridays" in food["detail"].lower()
     oneoff = next(t for t in d["themes"] if t["kind"] == "oneoff")
     assert "INM (immigration) $608 (2 charges)" in oneoff["detail"]
     assert "Charged twice? Amazon $289" in titles
-    assert any(t["title"] == "Food & Dining: $560 over" for t in d["themes"])
     plan = d["plan"]
     assert plan["overspend"] == 0  # 1,627 card spend vs 5,815 target
     assert plan["oneoff_share"] == round(607.5 / 3, 2)
-    assert plan["levers"][0]["title"] == "Order delivery at most twice a week"
-    assert any("cook" in q for q in d["questions"])
+    levers = {lv["title"]: lv for lv in plan["levers"]}
+    assert levers["No Amazon next month"]["saving"] == 577.16
+    assert levers["Delivery: 2 orders a week, max"]["budget"] == 560
+    assert levers["Friday nights: go out 2 Fridays, max $90 each"]["budget"] == 180
+    assert plan["levers"][0]["title"] == "No Amazon next month"  # biggest saving first
+    assert any("two nights" in q for q in d["questions"])
 
 
 def test_yearly_bill_spread_into_fixed_costs(client, monkeypatch):

@@ -312,7 +312,8 @@ async function renderInsights() {
   const rows = p.levers.map((lv) => {
     running += lv.saving;
     return `<li class="${lv.covered ? "covered" : ""}">
-        <div><b>${esc(lv.title)}</b><span class="muted">${esc(lv.detail)}</span></div>
+        <div><b>${esc(lv.title)}</b><span class="muted">${esc(lv.detail)}</span>` +
+          (lv.budget != null ? `<span class="ins-budget">New budget: ${money(lv.budget)} a month</span>` : "") + `</div>
         <div class="num">saves ${money(lv.saving)}<span class="muted">total ${money(running)}${lv.covered ? " ✓" : ""}</span></div>
       </li>`;
   }).join("");

@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from app.seed_data import CONDITIONAL_ONEOFFS, FIXED, ONEOFF
+from app.seed_data import CONDITIONAL_ONEOFFS, DELIVERY_GROCERY_MIN, DELIVERY_WORDS, FIXED, ONEOFF
 
 # A trailing token that contains a digit, e.g. " #1662", " 0356091",
 # "*HQ1U88TO3", " X3", " CA2". Separator is a space, '*' or '#'.
@@ -65,6 +65,10 @@ def categorize(description: str, amount: float, merchant_map: dict[str, str]) ->
 
     best = max(hits, key=len)  # most specific pattern wins
     category = merchant_map[best]
+    # A $150+ Uber Eats / Rappi order is a grocery run, not a meal.
+    if (category == "Food & Dining" and amount >= DELIVERY_GROCERY_MIN
+            and any(w in haystack for w in DELIVERY_WORDS)):
+        category = "Groceries"
 
     is_oneoff = category == ONEOFF or any(
         _squash(p) in haystack and amount > limit
