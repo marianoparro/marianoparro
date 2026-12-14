@@ -22,6 +22,8 @@ services:
         sync: false
       - key: FIXED_COSTS        # "Rent:2500,Domestic help:1561,..."
         sync: false
+      - key: EXTRA_INCOME       # other monthly net income: "Maura (World Bank):1500"
+        sync: false
       - key: YEARLY_SAVINGS_GOAL
         sync: false
       - key: ANTHROPIC_API_KEY  # optional, paid: only for the chat assistant

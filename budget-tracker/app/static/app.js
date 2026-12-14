@@ -231,7 +231,8 @@ function renderTiles() {
 
   const stats = [];
   if (f.saved != null) {
-    stats.push(stat("Income (net)", money(f.income), `${scaled(f.income)} ${per}`));
+    const nSources = (c.income_sources || []).length;
+    stats.push(stat("Income (net)", money(f.income), `${scaled(f.income)} ${per}` + (nSources > 1 ? ` · ${nSources} sources` : "")));
     stats.push(stat("Fixed costs", money(f.fixed),
       `${scaled(f.fixed)} ${per}` + (c.fixed_costs.length ? ` · <a href="#" id="see-fixed">details</a>` : "")));
   }
@@ -266,13 +267,18 @@ function renderFlow(f) {
   const fixedItems = c.fixed_costs.map((i) =>
     `<div class="flow-row item"><span>${esc(i.name)}</span><span class="num">${money(i.amount * (f.ytd ? f.n : 1))}</span><span class="num yr">${money(i.amount * (f.ytd ? 1 : 12))}</span></div>`).join("");
   const fixedRow = row("− Fixed costs", f.fixed, second(f.fixed));
+  const incomeOpen = $("#income-details")?.open;
+  const incomeItems = (c.income_sources || []).map((i) =>
+    `<div class="flow-row item"><span>${esc(i.name)}</span><span class="num">${money(i.amount * (f.ytd ? f.n : 1))}</span><span class="num yr">${money(i.amount * (f.ytd ? 1 : 12))}</span></div>`).join("");
   const year = state.summary.month.slice(0, 4);
   $("#flow-note").textContent = f.ytd
     ? `Tap fixed costs for each item · ${f.n} month${f.n === 1 ? "" : "s"} with data, income and fixed costs counted per month`
     : "Tap fixed costs for each item · per year = month × 12, except one-offs";
   $("#flow-body").innerHTML = `
     <div class="flow-row head"><span></span><span class="num">${f.ytd ? f.title : monthName(state.summary.month)}</span><span class="num yr">${f.ytd ? "Avg / month" : "Per year"}</span></div>
-    ${row("Income (net)", f.income, second(f.income), "strong")}
+    ${(c.income_sources || []).length > 1
+      ? `<details id="income-details" ${incomeOpen ? "open" : ""}><summary>${row("Income (net)", f.income, second(f.income), "strong")}</summary>${incomeItems}</details>`
+      : row("Income (net)", f.income, second(f.income), "strong")}
     ${c.fixed_costs.length
       ? `<details id="fixed-details" ${wasOpen ? "open" : ""}><summary>${fixedRow}</summary>${fixedItems}</details>`
       : fixedRow}

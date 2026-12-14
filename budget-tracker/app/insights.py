@@ -425,6 +425,11 @@ def build(conn, month: str) -> dict:
         "total_saving": round(running, 2),
     }
 
+    # Household income: is Maura's World Bank income in yet?
+    if not any("MAURA" in i["name"].upper() for i in plan.get("income_sources", [])):
+        questions.append("Maura's World Bank income isn't in the budget yet. How much comes in each month "
+                         "after tax, and is it regular? Does it go to household costs, or straight to savings?")
+
     if over > 0 and levers:
         questions.append(f"To make up {_money(to_cover)} next month, which two of the cuts below are we "
                          "actually willing to do?")

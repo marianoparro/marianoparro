@@ -9,6 +9,29 @@ def env_money(name: str) -> float | None:
     return float(value) if value else None
 
 
+def _named_amounts(var: str) -> list[dict]:
+    """"Name:amount,Name:amount" from an env var -> [{name, amount}, ...]."""
+    items = []
+    for entry in os.environ.get(var, "").split(","):
+        name, sep, amount = entry.rpartition(":")
+        if sep and name.strip():
+            try:
+                items.append({"name": name.strip(), "amount": float(amount)})
+            except ValueError:
+                pass  # skip a malformed entry rather than break the page
+    return items
+
+
+def income_sources() -> list[dict]:
+    """MONTHLY_NET_INCOME (Mariano's pay) plus any EXTRA_INCOME entries,
+    e.g. EXTRA_INCOME="Maura (World Bank):1500". All net, per month."""
+    items = []
+    main = env_money("MONTHLY_NET_INCOME")
+    if main is not None:
+        items.append({"name": "Mariano (Pearson, net)", "amount": main})
+    return items + _named_amounts("EXTRA_INCOME")
+
+
 def fixed_costs() -> list[dict]:
     """FIXED_COSTS="Rent:2500,Domestic help:1561,..." -> [{name, amount}, ...].
 
@@ -60,8 +83,11 @@ def plan(conn=None) -> dict:
         yearly = yearly_bills(conn)
         items = items + yearly
         base = round(base + sum(i["amount"] for i in yearly), 2)
+    income = income_sources()
     return {
-        "monthly_net_income": env_money("MONTHLY_NET_INCOME"),
+        # total of all sources; None when no income is configured
+        "monthly_net_income": round(sum(i["amount"] for i in income), 2) if income else None,
+        "income_sources": income,
         "fixed_costs": items,
         # single total with no breakdown still works via MONTHLY_FIXED_COSTS
         "monthly_fixed_costs": base,

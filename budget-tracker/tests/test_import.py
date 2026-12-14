@@ -312,3 +312,16 @@ def test_yearly_bill_spread_into_fixed_costs(client, monkeypatch):
     assert dec["yearly_total"] == 9746.0 and dec["card_total"] == 9760.52  # still on the card chart
     assert any(t["title"].startswith("Ever Insurance: $9,746 yearly bill")
                for t in client.get("/insights/2026-12").json()["themes"])
+
+
+def test_income_sources_add_up(client, monkeypatch):
+    monkeypatch.setenv("MONTHLY_NET_INCOME", "15293")
+    cfg = client.get("/config").json()
+    assert cfg["monthly_net_income"] == 15293
+    upload(client)
+    assert any("Maura's World Bank income" in q for q in client.get("/insights/2026-04").json()["questions"])
+    monkeypatch.setenv("EXTRA_INCOME", "Maura (World Bank):1500")
+    cfg = client.get("/config").json()
+    assert cfg["monthly_net_income"] == 16793
+    assert [i["name"] for i in cfg["income_sources"]] == ["Mariano (Pearson, net)", "Maura (World Bank)"]
+    assert not any("Maura's World Bank income" in q for q in client.get("/insights/2026-04").json()["questions"])
