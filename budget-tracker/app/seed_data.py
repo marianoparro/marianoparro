@@ -30,6 +30,12 @@ FIXED = "Fixed"
 # A big bill paid once a year (insurance): left out of monthly card spending
 # and counted as 1/12 a month in fixed costs instead.
 YEARLY = "Yearly bill"
+# Kids' birthday parties: planned at 2 kids x $1,500 a year, so $250 a month
+# sits in fixed costs. Charges tagged Birthdays are left out of monthly card
+# spending (they're already budgeted) and tracked against the yearly plan.
+BIRTHDAYS = "Birthdays"
+BIRTHDAYS_YEARLY = 3000
+BIRTHDAYS_PLAN_NAME = "Kids' birthdays (2 × $1,500 ÷ 12)"
 
 # category -> substrings to look for in the transaction description.
 # Matching is case-insensitive and ignores spacing around '*'; when several patterns

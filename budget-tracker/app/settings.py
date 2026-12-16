@@ -79,10 +79,13 @@ def plan(conn=None) -> dict:
     paid on the card are added to the fixed costs at 1/12 a month."""
     items = fixed_costs()
     base = round(sum(i["amount"] for i in items), 2) if items else env_money("MONTHLY_FIXED_COSTS")
-    if conn is not None and base is not None:
-        yearly = yearly_bills(conn)
-        items = items + yearly
-        base = round(base + sum(i["amount"] for i in yearly), 2)
+    if base is not None:
+        # planned yearly costs (kids' birthdays), always counted at 1/12
+        from app.seed_data import BIRTHDAYS_PLAN_NAME, BIRTHDAYS_YEARLY
+        planned = [{"name": BIRTHDAYS_PLAN_NAME, "amount": round(BIRTHDAYS_YEARLY / 12, 2), "yearly": True}]
+        yearly = yearly_bills(conn) if conn is not None else []
+        items = items + planned + yearly
+        base = round(base + sum(i["amount"] for i in planned + yearly), 2)
     income = income_sources()
     return {
         # total of all sources; None when no income is configured

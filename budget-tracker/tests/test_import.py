@@ -195,8 +195,9 @@ def test_fixed_costs_itemized_from_env(client, monkeypatch):
         {"name": "Rent", "amount": 2500.0},
         {"name": "Domestic help", "amount": 1561.0},
         {"name": "Internet (Totalplay)", "amount": 61.0},
+        {"name": "Kids' birthdays (2 × $1,500 ÷ 12)", "amount": 250.0, "yearly": True},
     ]
-    assert cfg["monthly_fixed_costs"] == 4122.0
+    assert cfg["monthly_fixed_costs"] == 4372.0
 
 
 def test_icon_public_but_data_private(client, monkeypatch):
@@ -305,13 +306,31 @@ def test_yearly_bill_spread_into_fixed_costs(client, monkeypatch):
 """)
     cfg = client.get("/config").json()
     assert cfg["fixed_costs"][-1] == {"name": "Ever Insurance (yearly bill ÷ 12)", "amount": 812.17, "yearly": True}
-    assert cfg["monthly_fixed_costs"] == 3312.17
+    assert cfg["monthly_fixed_costs"] == 3562.17  # rent + birthdays 250 + insurance
     s = client.get("/summary/2026-12").json()
     assert s["variable_total"] == 14.52 and s["oneoff_total"] == 0  # not in monthly spending
     dec = client.get("/months").json()[-1]
     assert dec["yearly_total"] == 9746.0 and dec["card_total"] == 9760.52  # still on the card chart
     assert any(t["title"].startswith("Ever Insurance: $9,746 yearly bill")
                for t in client.get("/insights/2026-12").json()["themes"])
+
+
+def test_birthdays_planned_not_monthly_spending(client, monkeypatch):
+    monkeypatch.setenv("FIXED_COSTS", "Rent:2500")
+    upload(client, """Transaction Date,Post Date,Description,Category,Type,Amount,Memo
+12/05/2026,12/06/2026,FIESTA KIDS CDMX,Shopping,Sale,-900.00,
+12/12/2026,12/13/2026,UBER   *TRIP,Travel,Sale,-14.52,
+""")
+    assert client.post("/merchant-map", json={"pattern": "FIESTA KIDS", "category": "Birthdays"}).status_code == 200
+    cfg = client.get("/config").json()
+    assert "Birthdays" in cfg["categories"]
+    assert cfg["monthly_fixed_costs"] == 2750.0  # rent + 3,000/12
+    s = client.get("/summary/2026-12").json()
+    assert s["variable_total"] == 14.52  # the party isn't this month's spending
+    dec = client.get("/months").json()[-1]
+    assert dec["yearly_total"] == 900.0 and dec["card_total"] == 914.52
+    theme = next(t for t in client.get("/insights/2026-12").json()["themes"] if "birthdays" in t["title"])
+    assert "$900 of the $3,000 planned" in theme["detail"] and "$2,100 left" in theme["detail"]
 
 
 def test_income_sources_add_up(client, monkeypatch):

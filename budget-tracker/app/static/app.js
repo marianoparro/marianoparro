@@ -343,12 +343,12 @@ function renderTrend() {
     segments: [
       { cls: "bar", value: (d) => d.variable_total, label: "Regular" },
       { cls: "bar s2", value: (d) => d.oneoff_total, label: "One-offs" },
-      { cls: "bar s3", value: (d) => d.yearly_total || 0, label: "Yearly bills" },
+      { cls: "bar s3", value: (d) => d.yearly_total || 0, label: "Yearly & birthdays" },
     ],
     total: (d) => d.card_total,
     tip: (d) => `<b>${monthName(d.month, "long")}</b><br>All card spending ${money(d.card_total)}` +
       `<br>Regular ${money(d.variable_total)} · One-offs ${money(d.oneoff_total)}` +
-      (d.yearly_total ? `<br>Yearly bills ${money(d.yearly_total)} (counted as ÷12 in fixed costs)` : ""),
+      (d.yearly_total ? `<br>Yearly bills & birthdays ${money(d.yearly_total)} (planned in fixed costs)` : ""),
     aria: "All card spending per month, regular spending plus one-offs",
   });
   $("#legend-yearly").hidden = !data.some((d) => d.yearly_total > 0);
@@ -525,7 +525,8 @@ function renderTransactions() {
 
   $("#tx-table tbody").innerHTML = rows.map((t) => {
     const flags = [t.is_oneoff && "one-off", t.is_fixed && "fixed",
-      t.category === "Yearly bill" && `yearly bill: counted as ${money(t.amount / 12)} a month in fixed costs`]
+      t.category === "Yearly bill" && `yearly bill: counted as ${money(t.amount / 12)} a month in fixed costs`,
+      t.category === "Birthdays" && "birthday: paid from the $3,000 a year planned in fixed costs"]
       .filter(Boolean).join(" · ");
     return `<tr data-id="${t.id}" class="${t.amount < 0 ? "refund" : ""}">
         <td class="date">${shortDate(t.date)}</td>

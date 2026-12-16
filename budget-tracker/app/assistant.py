@@ -44,7 +44,7 @@ class AssistantUnavailable(Exception):
 
 def _variable_filter(alias: str = "") -> str:
     p = f"{alias}." if alias else ""
-    return f"{p}is_oneoff = 0 AND {p}refund_pair_id IS NULL AND COALESCE({p}category, '') <> 'Yearly bill'"
+    return f"{p}is_oneoff = 0 AND {p}refund_pair_id IS NULL AND COALESCE({p}category, '') NOT IN ('Yearly bill', 'Birthdays')"
 
 
 def monthly_table(conn) -> list[dict]:
@@ -58,7 +58,7 @@ def monthly_table(conn) -> list[dict]:
     for r in conn.execute(
         """SELECT month, ROUND(SUM(CASE WHEN is_oneoff = 1 THEN amount ELSE 0 END), 2) AS oneoffs,
                   MIN(date) AS first_date, MAX(date) AS last_date
-           FROM transactions WHERE refund_pair_id IS NULL AND COALESCE(category, '') <> 'Yearly bill' GROUP BY month"""
+           FROM transactions WHERE refund_pair_id IS NULL AND COALESCE(category, '') NOT IN ('Yearly bill', 'Birthdays') GROUP BY month"""
     ):
         m = months.setdefault(r["month"], {"categories": {}})
         m.update(oneoffs=r["oneoffs"], first_date=r["first_date"], last_date=r["last_date"])

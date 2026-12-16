@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import date
 
 from app import settings
+from app.seed_data import BIRTHDAYS, BIRTHDAYS_YEARLY
 
 # Merchants whose Food & Dining charges are home delivery, not eating out.
 DELIVERY_WORDS = ("UBER", "UBR", "RAPPI", "DOORDASH", "DLO")
@@ -64,7 +65,7 @@ def _month_rows(conn, month: str) -> list:
     """Every counted transaction of a month (refunded pairs excluded)."""
     return conn.execute(
         """SELECT date, description, merchant_normalized, amount, category, is_oneoff
-           FROM transactions WHERE month = ? AND refund_pair_id IS NULL AND COALESCE(category, '') <> 'Yearly bill'""",
+           FROM transactions WHERE month = ? AND refund_pair_id IS NULL AND COALESCE(category, '') NOT IN ('Yearly bill', 'Birthdays')""",
         (month,),
     ).fetchall()
 
@@ -221,6 +222,26 @@ def build(conn, month: str) -> dict:
         })
         questions.append(f"{who} is about {_money(r['total'] / 12)} a month. Should we move that into a separate "
                          "savings pot each month so next year's bill is already covered?")
+
+    # 2c. Kids' birthdays: paid from the planned $3,000 a year -----------------
+    (bday_month,) = conn.execute(
+        """SELECT COALESCE(SUM(amount), 0) FROM transactions
+           WHERE month = ? AND category = ? AND refund_pair_id IS NULL""", (month, BIRTHDAYS)).fetchone()
+    if bday_month:
+        (bday_year,) = conn.execute(
+            """SELECT COALESCE(SUM(amount), 0) FROM transactions
+               WHERE month >= ? AND month <= ? AND category = ? AND refund_pair_id IS NULL""",
+            (month[:4] + "-01", month, BIRTHDAYS)).fetchone()
+        left = BIRTHDAYS_YEARLY - bday_year
+        themes.append({
+            "kind": "over" if left < 0 else "oneoff",
+            "title": f"Kids' birthdays: {_money(bday_month)} this month",
+            "detail": f"{month[:4]} so far: {_money(bday_year)} of the {_money(BIRTHDAYS_YEARLY)} planned "
+                      f"(2 kids × $1,500). " + (f"{_money(-left)} over the plan." if left < 0 else
+                      f"{_money(left)} left for the year.") +
+                      " Already in fixed costs at $250 a month, so it doesn't count against this month.",
+            "amount": bday_month,
+        })
 
     def examples(cat: str, skip: str = "", n: int = 3) -> list[str]:
         """The month's biggest merchants in a category, as things to skip."""

@@ -18,7 +18,7 @@ from app.db import get_conn, init_db
 from app.importer import (
     card_from_filename, import_rows, match_refunds, parse_chase_csv, recategorize, save_rule,
 )
-from app.seed_data import FIXED, ONEOFF, YEARLY
+from app.seed_data import BIRTHDAYS, FIXED, ONEOFF, YEARLY
 
 # A category is flagged when actual spend is more than this % above target.
 OVER_TARGET_PCT = 30
@@ -82,7 +82,7 @@ def config(request: Request):
         # The chat is optional (it's the only part that costs money): the page
         # hides it entirely when no API key is set.
         "assistant_enabled": settings.optional("ANTHROPIC_API_KEY") is not None,
-        "categories": categories + [c for c in (ONEOFF, FIXED, YEARLY) if c not in categories],
+        "categories": categories + [c for c in (ONEOFF, FIXED, YEARLY, BIRTHDAYS) if c not in categories],
         **plan,
         "monthly_tax_setaside": tax["monthly_target"] if tax else 0,
     }
@@ -97,9 +97,9 @@ def months():
         ).fetchone()
         rows = conn.execute(
             """SELECT month,
-                      ROUND(SUM(CASE WHEN is_oneoff = 0 AND COALESCE(category, '') <> 'Yearly bill' THEN amount ELSE 0 END), 2)
+                      ROUND(SUM(CASE WHEN is_oneoff = 0 AND COALESCE(category, '') NOT IN ('Yearly bill', 'Birthdays') THEN amount ELSE 0 END), 2)
                         AS variable_total,
-                      ROUND(SUM(CASE WHEN category = 'Yearly bill' THEN amount ELSE 0 END), 2)
+                      ROUND(SUM(CASE WHEN category IN ('Yearly bill', 'Birthdays') THEN amount ELSE 0 END), 2)
                         AS yearly_total,
                       ROUND(SUM(amount), 2) AS card_total,
                       ROUND(SUM(CASE WHEN is_oneoff = 1 THEN amount ELSE 0 END), 2) AS oneoff_total,
@@ -227,7 +227,7 @@ def summary(month: str):
             r["category"]: r["total"]
             for r in conn.execute(
                 """SELECT category, ROUND(SUM(amount), 2) AS total FROM transactions
-                   WHERE month = ? AND is_oneoff = 0 AND refund_pair_id IS NULL AND COALESCE(category, '') <> 'Yearly bill'
+                   WHERE month = ? AND is_oneoff = 0 AND refund_pair_id IS NULL AND COALESCE(category, '') NOT IN ('Yearly bill', 'Birthdays')
                      AND category IS NOT NULL
                    GROUP BY category""",
                 (month,),
@@ -239,7 +239,7 @@ def summary(month: str):
                                           THEN amount END), 0), 2) AS uncategorized,
                  ROUND(COALESCE(SUM(CASE WHEN is_oneoff = 1 THEN amount END), 0), 2) AS oneoffs,
                  ROUND(COALESCE(SUM(CASE WHEN is_fixed = 1 THEN amount END), 0), 2) AS fixed
-               FROM transactions WHERE month = ? AND refund_pair_id IS NULL AND COALESCE(category, '') <> 'Yearly bill'""",
+               FROM transactions WHERE month = ? AND refund_pair_id IS NULL AND COALESCE(category, '') NOT IN ('Yearly bill', 'Birthdays')""",
             (month,),
         ).fetchone()
         # One-offs stay out of the averages but are still listed, never hidden.
@@ -247,7 +247,7 @@ def summary(month: str):
             dict(r)
             for r in conn.execute(
                 """SELECT date, description, amount, category FROM transactions
-                   WHERE month = ? AND is_oneoff = 1 AND refund_pair_id IS NULL AND COALESCE(category, '') <> 'Yearly bill' ORDER BY amount DESC""",
+                   WHERE month = ? AND is_oneoff = 1 AND refund_pair_id IS NULL AND COALESCE(category, '') NOT IN ('Yearly bill', 'Birthdays') ORDER BY amount DESC""",
                 (month,),
             )
         ]
